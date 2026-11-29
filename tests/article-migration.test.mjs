@@ -57,6 +57,30 @@ test("discussion overrides accept canonical case studies without weakening origi
   }
 });
 
+test("renamed Journal entries use their current slugs for pages, schema and discussions", () => {
+  const articles = [
+    ["2026-09-01-the-early-days-of-simple-java-mail.md", "The Early Days of Simple Java Mail", "/journal/the-early-days-of-simple-java-mail.html"],
+  ];
+  for (const [filename, title, expectedUrl] of articles) {
+    const source = readFileSync(new URL(`../src/journal/${filename}`, import.meta.url), "utf8");
+    assert.ok(source.includes(`title: "${title}"`));
+    const journal = {
+      ...data,
+      title,
+      articleSection: journalData.articleSection,
+      page: {
+        inputPath: `src/journal/${filename}`,
+        fileSlug: filename.replace(/^\d{4}-\d{2}-\d{2}-/, "").replace(/\.md$/, ""),
+      },
+    };
+    assert.doesNotThrow(() => journalData.eleventyDataSchema(journal));
+    assert.equal(articleUrl(journal), expectedUrl);
+    assert.equal(journalData.eleventyComputed.permalink(journal), expectedUrl);
+    assert.equal(journalData.eleventyComputed.schema(journal).mainEntityOfPage, site.url + expectedUrl);
+    assert.equal(journalCommentConfig(journal).url, site.url + expectedUrl);
+  }
+});
+
 test("case-study navigation follows display order rather than publication dates", () => {
   const shuffled = [entries[2], entries[0], entries[1]];
   assert.deepEqual(orderCaseStudies(shuffled), entries);

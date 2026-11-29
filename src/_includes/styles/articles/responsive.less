@@ -53,6 +53,11 @@
   .journal-record-rail dl { display: block; }
   .journal-entry-toc ol { columns: 1; }
   .journal-prose { font-size: 1rem; }
+  .journal-prose .journal-issue-quote--message {
+    > figure { padding: (@space-sm * 0.75) (@space-md * 0.75); }
+    > figure > blockquote { font-size: 75%; }
+    > p { font-size: 0.65rem; }
+  }
   .journal-banner { grid-template-columns: 1fr; }
   .journal-banner-header { border-right: 0; border-bottom-width: 1px; border-bottom-style: solid; }
   .journal-entry-navigation { grid-template-columns: 1fr; }

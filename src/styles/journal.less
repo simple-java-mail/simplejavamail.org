@@ -26,3 +26,29 @@
 @import "../_includes/styles/articles/responsive.less";
 @import "../_includes/styles/articles/cyberpunk.less";
 @import "journal-comments";
+
+.journal-prose .journal-issue-quote > figure > .journal-thread-badge {
+  @hot-pink: #ff4fa8;
+  --thread-badge-tint: #ffe2f1;
+  --thread-badge-ink: #9e0055;
+
+  width: fit-content;
+  margin-block-end: @space-2xs;
+  margin-inline-start: auto;
+  padding: 0.1rem 0.38rem;
+  border: 1px solid @hot-pink;
+  border-radius: 0.3rem;
+  background: var(--thread-badge-tint);
+  color: var(--thread-badge-ink);
+  font: 600 0.7rem/1.3 @font-mono;
+
+  .site-theme-dark & {
+    --thread-badge-tint: #41172f;
+    --thread-badge-ink: #ff92cc;
+  }
+
+  &--resolved {
+    background: @hot-pink;
+    color: #2d0b20;
+  }
+}
