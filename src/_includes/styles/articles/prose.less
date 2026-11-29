@@ -54,12 +54,29 @@
   max-width: calc(100% - @space-sm);
   margin-block: @space-md;
 
-  > blockquote {
+  > figure {
     margin: 0;
     padding: @space-sm @space-md;
     border: 1px solid @line;
     border-radius: 0.85rem;
     background: var(--issue-quote-surface);
+
+    > blockquote {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
+
+    > figcaption {
+      margin: @space-2xs 0 0;
+      color: @ink;
+      font-family: inherit;
+      font-size: 0.65rem;
+      font-weight: 500;
+      line-height: 1.4;
+      text-align: end;
+    }
   }
 
   > p {
@@ -71,8 +88,8 @@
 .journal-prose .journal-issue-quote--message {
   margin-inline-start: @space-xs;
 
-  > blockquote { position: relative; }
-  > blockquote::before {
+  > figure { position: relative; }
+  > figure::before {
     position: absolute;
     inset-block-end: 0.72rem;
     inset-inline-start: -0.31rem;
@@ -91,9 +108,28 @@
   margin-inline: auto @space-xs;
 
   > p { text-align: end; }
-  > blockquote::before {
+  > figure::before {
     inset-inline: auto -0.31rem;
     border-width: 1px 1px 0 0;
   }
 }
+.journal-prose .journal-commit {
+  margin-block: @space-md;
+  padding: @space-sm @space-md;
+  border: 1px solid @line;
+  border-inline-start: 3px solid @teal;
+  background: @surface;
+  font-family: @font-mono;
+  font-size: 0.64rem;
+  overflow-wrap: anywhere;
+
+  > p { margin: 0; }
+  > p + p { margin-top: @space-2xs; }
+  > p:first-child,
+  > p:nth-child(3) {
+    color: @steel;
+    font-size: 0.6rem;
+  }
+}
+.site-theme-dark .journal-prose .journal-commit > p:nth-child(2) { color: @white; }
 .journal-prose pre { margin: @space-xl 0; }

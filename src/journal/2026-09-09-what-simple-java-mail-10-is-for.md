@@ -6,7 +6,7 @@ category: "Maintainer practice"
 draft: true
 typora-root-url: ..
 typora-copy-images-to: ../assets/journal/articles/what-simple-java-mail-10-is-for
-banner-type: note
+banner-type: info
 banner-header: "From the author"
 banner-body: "I wanted to give version 10 more space than a release note. Coding agents helped me build it, and helped me shape this draft too. I'm excited about what the library has become, even if keeping up with it has been quite a ride."
 ---

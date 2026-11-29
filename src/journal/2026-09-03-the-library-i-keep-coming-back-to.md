@@ -9,7 +9,7 @@ series:
   total: 3
 typora-root-url: ..
 typora-copy-images-to: ../assets/journal/articles/the-library-i-keep-coming-back-to
-banner-type: note
+banner-type: info
 banner-header: "From the author"
 banner-body: "I used AI to dig through old commits and issue threads for this series and to help shape the draft. The records tell me when I went quiet, and my memory fills in what was happening in my life at the time."
 ---
@@ -46,9 +46,15 @@ I still left the occasional reply on Google Code. A custom-`Session` bug was ope
 
 <div class="journal-issue-quote journal-issue-quote--message">
 
+<figure>
+
 > Hello?? Is anyone maintaining this library?
 
-[5 November 2012, Google Code comment](/sources/google-code/simple-java-mail/issue-8.html#comment-1)
+<figcaption>- Google Code commenter</figcaption>
+
+</figure>
+
+[5 November 2012 · Google Code](/sources/google-code/simple-java-mail/issue-8.html#comment-1)
 
 </div>
 
@@ -84,9 +90,15 @@ The S/MIME migration left a particularly honest paper trail. In August 2021 I ha
 
 <div class="journal-issue-quote">
 
+<figure>
+
 > So the ball is completely in my court, but for past weeks I have been preoccupied completely.
 
-[17 August 2021, S/MIME issue](https://github.com/bbottema/simple-java-mail/issues/334#issuecomment-900194758)
+<figcaption>- Benny Bottema</figcaption>
+
+</figure>
+
+[17 August 2021 · S/MIME issue](https://github.com/bbottema/simple-java-mail/issues/334#issuecomment-900194758)
 
 </div>
 
@@ -94,9 +106,15 @@ By December I'd begun the Jakarta Mail migration.
 
 <div class="journal-issue-quote">
 
+<figure>
+
 > I put it on hold for some time to catch some breath.
 
-[24 December 2021, Jakarta Mail migration issue](https://github.com/bbottema/simple-java-mail/issues/295#issuecomment-1000912695)
+<figcaption>- Benny Bottema</figcaption>
+
+</figure>
+
+[24 December 2021 · Jakarta Mail migration issue](https://github.com/bbottema/simple-java-mail/issues/295#issuecomment-1000912695)
 
 </div>
 
@@ -114,17 +132,29 @@ Somebody opened an issue in June 2026 with a very fair title.
 
 <div class="journal-issue-quote journal-issue-quote--message">
 
+<figure>
+
 > is the project dead?
 
-[6 June 2026, issue title](https://github.com/bbottema/simple-java-mail/issues/612)
+<figcaption>- ratuka</figcaption>
+
+</figure>
+
+[6 June 2026 · GitHub issue #612](https://github.com/bbottema/simple-java-mail/issues/612)
 
 </div>
 
 <div class="journal-issue-quote journal-issue-quote--message journal-issue-quote--reply">
 
+<figure>
+
 > Actually I committed code this very week :) - check the branches.
 
-[6 June 2026, my reply](https://github.com/bbottema/simple-java-mail/issues/612#issuecomment-4640671700)
+<figcaption>- Benny Bottema</figcaption>
+
+</figure>
+
+[6 June 2026 · GitHub comment](https://github.com/bbottema/simple-java-mail/issues/612#issuecomment-4640671700)
 
 </div>
 
