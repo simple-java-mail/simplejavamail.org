@@ -17,7 +17,7 @@ mermaid: true
 
 **`2009.04.27`**
 
-Vesijama [went up on Google Code](https://github.com/bbottema/simple-java-mail/commit/4d5bf205a1a5193d4ea1d655f98e875f0b026e7f) yesterday, Ant build and all. Today I posted an example with HTML, an embedded image and an attachment called `dresscode`.
+*“Vesijama [went up on Google Code](https://github.com/bbottema/simple-java-mail/commit/4d5bf205a1a5193d4ea1d655f98e875f0b026e7f) yesterday, Ant build and all. Today I posted an example with HTML, an embedded image and an attachment called `dresscode`.”*
 
 <div class="journal-issue-quote journal-issue-quote--message journal-issue-quote--reply">
 
