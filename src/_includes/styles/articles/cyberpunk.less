@@ -31,15 +31,8 @@
     background: linear-gradient(90deg, @signal-cyan 0 16%, @edge 16% 85%, @signal-violet 85%);
     content: "";
   }
-  .journal-article-hero h1 {
-    font-family: @font-mono;
-    font-size: clamp(2.3rem, 5.2vw, 4.5rem);
-    font-weight: 500;
-    letter-spacing: -0.045em;
-    line-height: 1.17;
-  }
-  .journal-series-label::before { content: "[ "; color: @signal-violet; }
-  .journal-series-label::after { content: " ]"; color: @signal-violet; }
+  .journal-series-label::before,
+  .journal-series-label::after { color: @signal-violet; }
   .journal-company-logo { filter: brightness(1.35); }
   .journal-record-rail {
     border-top-color: @signal-cyan;
@@ -47,7 +40,6 @@
   }
   .journal-entry-toc a[href="#run-complete-jack-out"] {
     color: #F6CB43;
-    font-family: @font-mono;
     text-shadow: 0 0 8px fade(#F6CB43, 32%);
 
     &:hover,
@@ -58,15 +50,7 @@
     }
     &.is-active { border-left-color: #F6CB43; }
   }
-  .journal-prose h2 {
-    border-left: 3px solid @signal-cyan;
-    padding-left: 0.8rem;
-    font-family: @font-mono;
-    font-size: clamp(1.5rem, 2.8vw, 2.15rem);
-    font-weight: 500;
-    letter-spacing: -0.045em;
-    line-height: 1.25;
-  }
+  .journal-prose h2 { border-left-color: @signal-cyan; }
   .journal-prose h3 { color: #CAB9D1; }
   .journal-prose .journal-banner { background: @surface; border-color: #746181; }
   .journal-banner .journal-banner-header {
@@ -77,22 +61,12 @@
   }
   .journal-prose blockquote { background: @surface; border-color: #746181; }
   .journal-prose .journal-persona-image {
-    padding: 0;
-    border-width: 1px;
     border-top-color: fade(@signal-cyan, 65%);
     border-bottom-color: fade(@signal-violet, 65%);
     clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
   }
-  // Dialogue-panel framing is reserved for introductions, not technical prose.
-  .journal-persona-intro {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    gap: @space-md @space-lg;
-    margin: @space-lg 0 @space-xl;
-    padding: @space-md @space-lg @space-lg;
-  }
+  // Dialogue-panel framing is reserved for introductions.
+  .journal-persona-intro { background: transparent; box-shadow: none; }
   .journal-persona-intro::before,
   .journal-persona-intro::after {
     position: absolute;
@@ -114,19 +88,8 @@
       #141D28;
     clip-path: polygon(17px 0, 100% 0, 100% calc(100% - 17px), calc(100% - 17px) 100%, 0 100%, 0 17px);
   }
-  .journal-persona-header {
-    position: relative;
-    display: flex;
-    grid-column: 1 / -1;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: @space-2xs @space-sm;
-    padding: @space-xs 42px @space-sm 0;
-    border-bottom: 1px solid fade(@signal-cyan, 35%);
-    font-family: @font-mono;
-  }
-  .journal-persona-header strong { color: #91DEE5; font-size: 0.9rem; letter-spacing: 0.1em; text-transform: uppercase; }
-  .journal-persona-header span { color: @steel; font-size: 0.6rem; }
+  .journal-persona-header { border-bottom-color: fade(@signal-cyan, 35%); }
+  .journal-persona-header strong { color: #91DEE5; }
   .journal-persona-header .journal-persona-stats { color: #E5F17B; }
   .journal-persona-header::after {
     position: absolute;
@@ -137,33 +100,15 @@
     background: repeating-linear-gradient(90deg, fade(@signal-cyan, 65%) 0 3px, transparent 3px 7px);
     content: "";
   }
-  .journal-prose .journal-persona-intro > .journal-captioned {
-    float: none;
-    grid-column: 2;
-    grid-row: 2;
-    align-self: start;
-    width: 100%;
-    margin: 0;
-  }
-  .journal-persona-intro > .journal-persona-copy { grid-column: 1; grid-row: 2; min-width: 0; }
-  .journal-persona-intro .journal-persona-copy p:last-child { margin-bottom: 0; }
   .journal-prose .journal-persona-intro .journal-persona-image {
-    border: 2px solid fade(@signal-cyan, 75%);
+    border-color: fade(@signal-cyan, 75%);
     border-bottom-color: fade(@signal-violet, 85%);
-  }
-  .journal-persona-intro--portrait-left { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
-  .journal-prose .journal-persona-intro--portrait-left > .journal-captioned { grid-column: 1; }
-  .journal-persona-intro--portrait-left > .journal-persona-copy { grid-column: 2; }
-  @media (max-width: 720px) {
-    .journal-persona-intro { grid-template-columns: minmax(0, 1fr); padding: @space-md; }
-    .journal-prose .journal-persona-intro > .journal-captioned { grid-column: 1; grid-row: 2; width: min(100%, 22rem); justify-self: center; }
-    .journal-persona-intro > .journal-persona-copy { grid-column: 1; grid-row: 3; }
   }
   // Diagram panels echo the infographic, without changing their geometry or content.
   .journal-prose pre.mermaid {
     position: relative;
     border-color: #275363;
-    border-top: 2px solid #F6CB43;
+    border-top-color: #F6CB43;
     background:
       linear-gradient(fade(#35D9EF, 4%) 1px, transparent 1px),
       linear-gradient(90deg, fade(#35D9EF, 4%) 1px, transparent 1px),
@@ -196,53 +141,14 @@
   .journal-prose pre.mermaid .cluster rect { stroke-width: 1.5px; }
   .journal-prose pre.mermaid .diagram-person img { border-color: #35D9EF; }
   .journal-prose pre.mermaid .diagram-person-frame { stroke: #35D9EF; }
-  .journal-prose pre.mermaid .diagram-person-hex {
-    gap: 12px;
-    padding: 2px;
-  }
-  .journal-prose pre.mermaid .diagram-person-hex .diagram-person-portrait {
-    display: inline-grid;
-    flex: 0 0 64px;
-    width: 64px;
-    height: 72px;
-    padding: 3px;
-    box-sizing: border-box;
-    background: #638E98;
-    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-  }
-  .journal-prose pre.mermaid .diagram-person-hex .diagram-person-portrait img {
-    flex: none;
-    width: 58px !important; // Mermaid adds an inline width to label images.
-    height: 66px;
-    border: 0;
-    border-radius: 0;
-    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-  }
-  .journal-prose pre.mermaid .diagram-person-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 150px;
-    white-space: normal;
-    line-height: 1.3;
-  }
-  .journal-prose pre.mermaid .diagram-person-copy strong {
-    color: #9DC3CD;
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .journal-prose pre.mermaid .diagram-person-copy > span {
-    color: #BECBD0;
-    font-size: 12px;
-  }
+  .journal-prose pre.mermaid .diagram-person-hex .diagram-person-portrait { background: #638E98; }
+  .journal-prose pre.mermaid .diagram-person-copy strong { color: #9DC3CD; }
+  .journal-prose pre.mermaid .diagram-person-copy > span { color: #BECBD0; }
 
   // Static console chrome; decoration stays out of the selectable/copyable source.
   .journal-prose pre:not(.mermaid) {
-    padding-top: 2.8rem;
-    border: 1px solid #35645A;
-    border-top: 2px solid #A4E7B1;
+    border-color: #35645A;
+    border-top-color: #A4E7B1;
     background:
       linear-gradient(90deg, #A4E7B1, #A4E7B1) 12px 12px / 24px 3px no-repeat,
       linear-gradient(90deg, #35D9EF, #35D9EF) 41px 12px / 12px 3px no-repeat,
@@ -276,28 +182,20 @@
     border-color: #35645A;
     background: #10271D;
     color: #A4E7B1;
-    opacity: 0.8;
   }
   .journal-prose pre:not(.mermaid) > .copy-code:hover,
   .journal-prose pre:not(.mermaid) > .copy-code:focus-visible {
     border-color: #A4E7B1;
     color: #E4E9EE;
-    opacity: 1;
   }
   .journal-entry-navigation a:first-child { box-shadow: inset 0 2px fade(@signal-cyan, 45%); }
   .journal-entry-navigation a:last-child { box-shadow: inset 0 2px fade(@signal-violet, 45%); }
 
   .journal-prose .journal-mission-debrief {
-    position: relative;
-    margin: @space-lg 0 0;
-    padding: @space-lg;
-    border: 1px solid #275363;
-    border-top: 2px solid #F6CB43;
+    border-color: #275363;
+    border-top-color: #F6CB43;
     background: #08171D;
     color: #A4E7B1;
-    font-family: @font-mono;
-    font-size: 0.78rem;
-    line-height: 1.6;
   }
   .journal-mission-debrief::before,
   .journal-mission-debrief::after {
@@ -319,123 +217,22 @@
     border-right: 2px solid #35D9EF;
     border-bottom: 2px solid #35D9EF;
   }
-  .journal-prose .journal-mission-title {
-    margin: 0 0 @space-md;
-    color: #F6CB43;
-    font-size: 0.95rem;
-    font-weight: 500;
-    letter-spacing: 0.12em;
-  }
-  .journal-mission-debrief dl {
-    display: grid;
-    grid-template-columns: clamp(3.5rem, 9vw, 2.5rem) minmax(0, 1fr);
-    align-items: center;
-    gap: @space-xs @space-sm;
-    margin: 0;
-  }
-  .journal-mission-opening {
-    margin-bottom: @space-md;
-  }
-  .journal-prose .journal-mission-story {
-    margin: 0;
-    color: inherit;
-    font-size: inherit;
-  }
-  .journal-prose img.journal-mission-mascot {
-    position: absolute;
-    top: 50%;
-    // Center in the unused right-hand portion of the crew rows.
-    right: 110px;
-    display: block;
-    width: 160px;
-    height: auto;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-    transform: translate(50%, -50%);
-    pointer-events: none;
-  }
-  .journal-mission-debrief dt,
-  .journal-mission-debrief dd { margin: 0; }
   .journal-mission-debrief dt { color: #35D9EF; }
-  .journal-mission-crew {
-    position: relative;
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: clamp(3.5rem, 9vw, 2.5rem) minmax(0, 1fr);
-    align-items: center;
-    gap: @space-xs @space-sm;
+  .journal-prose .journal-mission-title,
+  .journal-mission-debrief .journal-mission-data-label { color: #F6CB43; }
+  .journal-mission-debrief :is(.journal-mission-data-label, .journal-mission-reward) {
+    border-top-color: fade(#35D9EF, 20%);
   }
-  .journal-mission-result {
-    display: grid;
-    grid-template-columns: clamp(36px, 6vw, 48px) minmax(0, 1fr);
-    align-items: center;
-    gap: @space-sm;
-    padding-right: 220px;
-  }
-  .journal-prose img.journal-mission-portrait {
-    display: block;
-    width: clamp(36px, 6vw, 48px);
-    height: clamp(36px, 6vw, 48px);
-    margin: 0;
-    padding: 0;
-    border: 1px solid #35D9EF;
-    border-radius: 3px;
-    object-fit: cover;
-  }
-  .journal-mission-debrief .journal-mission-data-label {
-    grid-column: 1 / -1;
-    margin-top: @space-xs;
-    padding-top: @space-sm;
-    border-top: 1px solid fade(#35D9EF, 20%);
-    align-self: start;
-    color: #F6CB43;
-    letter-spacing: 0.05em;
-  }
-  .journal-mission-data {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 0.75rem;
-  }
+  .journal-prose img.journal-mission-portrait { border-color: #35D9EF; }
   .journal-mission-data > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.12rem 0.4rem;
-    border: 1px solid fade(#35D9EF, 36%);
+    border-color: fade(#35D9EF, 36%);
     background: fade(#35D9EF, 5%);
     color: #789BA0;
-    font-family: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", Menlo, Monaco, monospace;
-    font-size: 0.64rem;
-    line-height: 1.45;
-    letter-spacing: 0.015em;
   }
   .journal-mission-artifact { color: #82AAB0; }
-  .journal-mission-data strong {
-    color: #B7F0B9;
-    font-weight: 650;
-  }
-  .journal-mission-rarity {
-    margin-left: 0.12rem;
-    font-size: 0.49rem;
-    font-style: normal;
-    font-weight: 700;
-    letter-spacing: 0.09em;
-  }
-  .journal-mission-badge-icon {
-    flex: 0 0 auto;
-    width: 0.8rem;
-    height: 0.8rem;
-    fill: fade(#35D9EF, 5%);
-    stroke: #35D9EF;
-    stroke-width: 1.35;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
+  .journal-mission-data strong { color: #B7F0B9; }
+  .journal-mission-rarity { color: inherit; }
+  .journal-mission-badge-icon { fill: fade(#35D9EF, 5%); stroke: #35D9EF; }
   .journal-mission-data > .journal-mission-item--rare {
     border-color: fade(#6FAEFF, 50%);
     background: fade(#6FAEFF, 4%);
@@ -454,24 +251,4 @@
   }
   .journal-mission-item--legendary .journal-mission-badge-icon { stroke: #F6CB43; }
   .journal-mission-item--legendary .journal-mission-rarity { color: #F6CB43; }
-  .journal-mission-debrief .journal-mission-reward {
-    margin-top: @space-xs;
-    padding-top: @space-sm;
-    border-top: 1px solid fade(#35D9EF, 20%);
-  }
-  .journal-prose .journal-mission-signoff {
-    margin: @space-md 0 0;
-    color: #A4E7B1;
-    font-size: inherit;
-  }
-  @media (max-width: 640px) {
-    .journal-mission-crew { padding-top: 72px; }
-    .journal-prose img.journal-mission-mascot {
-      top: 0;
-      right: 0;
-      width: 112px;
-      transform: none;
-    }
-    .journal-mission-result { padding-right: 0; }
-  }
 }

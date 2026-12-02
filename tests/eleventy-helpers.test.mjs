@@ -83,17 +83,18 @@ test("dark company-logo treatment targets only the two flat logos and preserves 
   assert.doesNotMatch(selectors, /relaydesk|\.case-study-logo|\.journal-company-logo/);
 });
 
-test("Mermaid console palette is article-scoped and uses matching sequence layout fonts", async () => {
+test("Mermaid colors follow the palette and its geometry follows the authored article layout", async () => {
   const source = readFileSync(new URL("../src/scripts/mermaid.ts", import.meta.url), "utf8");
   const script = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-  const initialize = async (classes) => {
+  const initialize = async (classes, terminalLayout = false) => {
     let configuration;
     let complete;
     const rendered = new Promise((resolve) => { complete = resolve; });
     runInNewContext(script, {
       document: {
         documentElement: { classList: { contains: (name) => classes.includes(name) } },
-        querySelector: () => ({}), querySelectorAll: () => [{ isConnected: true, dataset: {}, textContent: 'graph TD; A-->B', removeAttribute: () => {}, querySelectorAll: () => [] }],
+        querySelector: (selector) => selector === ".journal-article-terminal" && !terminalLayout ? null : ({}),
+        querySelectorAll: () => [{ isConnected: true, dataset: {}, textContent: 'graph TD; A-->B', removeAttribute: () => {}, querySelectorAll: () => [] }],
         fonts: { ready: Promise.resolve() }, addEventListener: () => {},
       },
       window: { mermaid: {
@@ -106,17 +107,28 @@ test("Mermaid console palette is article-scoped and uses matching sequence layou
   };
   const light = await initialize([]);
   const dark = await initialize(["site-theme-dark"]);
-  const cyberpunk = await initialize(["site-theme-dark", "journal-theme-cyberpunk"]);
+  const cyberpunk = await initialize(["site-theme-dark", "journal-theme-cyberpunk"], true);
+  const lightTerminal = await initialize([], true);
+  const darkTerminal = await initialize(["site-theme-dark"], true);
+  const cyberpunkOverride = await initialize(["site-theme-dark", "journal-theme-cyberpunk"]);
   assert.equal(light.themeVariables.primaryBorderColor, "#087E8B");
   assert.equal(dark.themeVariables.primaryBorderColor, "#7BCBD6");
   assert.equal(cyberpunk.themeVariables.primaryBorderColor, "#F6CB43");
   assert.equal(cyberpunk.themeVariables.lineColor, "#35D9EF");
   assert.equal(cyberpunk.themeVariables.noteBorderColor, "#BB80E9");
-  assert.equal(cyberpunk.fontFamily, cyberpunk.themeVariables.fontFamily);
-  assert.equal(String(cyberpunk.fontSize) + "px", cyberpunk.themeVariables.fontSize);
+  for (const terminal of [cyberpunk, lightTerminal, darkTerminal]) {
+    assert.equal(terminal.fontFamily, '"IBM Plex Mono", monospace');
+    assert.equal(terminal.fontFamily, terminal.themeVariables.fontFamily);
+    assert.equal(String(terminal.fontSize) + "px", terminal.themeVariables.fontSize);
+    assert.equal(terminal.flowchart.curve, "stepBefore");
+  }
+  assert.equal(lightTerminal.themeVariables.primaryBorderColor, light.themeVariables.primaryBorderColor);
+  assert.equal(darkTerminal.themeVariables.primaryBorderColor, dark.themeVariables.primaryBorderColor);
+  assert.equal(cyberpunkOverride.themeVariables.primaryBorderColor, cyberpunk.themeVariables.primaryBorderColor);
+  assert.equal(cyberpunkOverride.themeVariables.fontFamily, light.themeVariables.fontFamily);
   assert.equal(light.flowchart.curve, "basis");
   assert.equal(dark.flowchart.curve, "basis");
-  assert.equal(cyberpunk.flowchart.curve, "stepBefore");
+  assert.equal(cyberpunkOverride.flowchart.curve, "basis");
   assert.equal(cyberpunk.securityLevel, "strict");
   assert.equal(cyberpunk.layout, "dagre");
 });
@@ -319,7 +331,8 @@ test("RelayDesk diagrams use local portraits and system icons while the infograp
 
 test("RelayDesk flowchart uses hexagonal portrait badges without enclosing cards or changing the sequence actor", () => {
   const article = readFileSync(new URL("../src/case-studies/relaydesk.md", import.meta.url), "utf8");
-  const styles = readFileSync(new URL("../src/_includes/styles/articles/cyberpunk.less", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/_includes/styles/articles/diagrams.less", import.meta.url), "utf8");
+  const cyberpunkStyles = readFileSync(new URL("../src/_includes/styles/articles/cyberpunk.less", import.meta.url), "utf8");
   for (const [id, name] of [["agents", "Maya"], ["sam", "Sam"], ["anika", "Anika"]]) {
     assert.ok(article.includes(`${id}@{ shape: rect, label:`));
     assert.ok(article.includes(`<strong>${name}</strong><span>`));
@@ -337,15 +350,12 @@ test("RelayDesk flowchart uses hexagonal portrait badges without enclosing cards
   for (const edge of ["agentsToPortal", "samMaintenance", "kestrelAdmin"]) {
     assert.ok(article.includes(`${edge}@{ curve: basis }`));
   }
-  const cyberpunkStyles = styles.slice(styles.indexOf(".journal-theme-cyberpunk {"));
-  assert.ok(cyberpunkStyles.includes(".diagram-person-hex"));
-  assert.ok(cyberpunkStyles.includes(".diagram-person-copy strong"));
-  assert.match(cyberpunkStyles, /\.diagram-person-portrait \{[^}]*background: #638E98;[^}]*clip-path: polygon\(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%\);/);
-  assert.match(cyberpunkStyles, /\.diagram-person-portrait img \{[^}]*width: 58px !important;[^}]*height: 66px;[^}]*border: 0;[^}]*clip-path: polygon/);
+  assert.match(styles, /\.diagram-person-hex \.diagram-person-portrait \{[^}]*clip-path: polygon\(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%\);/);
+  assert.match(styles, /\.diagram-person-portrait img \{[^}]*width: 58px !important;[^}]*height: 66px;[^}]*border: 0;[^}]*clip-path: inherit;/);
+  assert.match(cyberpunkStyles, /\.diagram-person-hex \.diagram-person-portrait \{\s*background: #638E98;/);
   assert.match(cyberpunkStyles, /\.diagram-person-copy strong \{[^}]*color: #9DC3CD;/);
   assert.match(cyberpunkStyles, /\.diagram-person-copy > span \{\s*color: #BECBD0;/);
-  assert.ok(cyberpunkStyles.includes(".diagram-person-hex .diagram-person-portrait {"));
-  assert.ok(!cyberpunkStyles.includes("pre.mermaid .diagram-person-portrait {"));
+  assert.ok(!styles.includes("pre.mermaid .diagram-person-portrait {"));
 });
 
 test("portrait links anchor to badge edges, preserve arrowheads and move their labels with the curve", () => {
@@ -968,7 +978,7 @@ test("RelayDesk closes with a readable mission debrief rather than a copyable co
   assert.match(html, /Back at the bar, Sam orders a fresh beer\.<br>\s*This time, his pad stays in his jacket\.<br>\s*For the moment\./);
   assert.match(html, /<div class="journal-mission-crew">[\s\S]*?<img class="journal-mission-mascot" src="\/assets\/journal\/articles\/relaydesk\/relaydesk-spiderbot-mascotte\.png" width="400" height="210" alt="" loading="lazy" decoding="async">\s*<\/div>/);
   assert.ok(readFileSync(new URL("../src/assets/journal/articles/relaydesk/relaydesk-spiderbot-mascotte.png", import.meta.url)).length > 0);
-  const styles = readFileSync(new URL("../src/_includes/styles/articles/cyberpunk.less", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/_includes/styles/articles/story-cards.less", import.meta.url), "utf8");
   assert.match(styles, /img\.journal-mission-mascot \{[^}]*top: 50%;[^}]*right: 110px;[^}]*border: 0;[^}]*transform: translate\(50%, -50%\);/);
   assert.match(styles, /@media \(max-width: 640px\) \{\s*\.journal-mission-crew \{ padding-top: 72px; \}/);
   for (const [name, result] of [["Maya", "Reply delivered"], ["Sam", "Route restored"], ["Anika", "Credentials replaced"]]) {

@@ -216,6 +216,9 @@ export function renderJournalDiagrams(root: ParentNode = document, redraw = fals
     });
     if (!sources.length) return;
     const cyberpunk = document.documentElement.classList.contains('journal-theme-cyberpunk');
+    const terminalLayout = Boolean(document.querySelector('.journal-article-terminal'));
+    const fontFamily = terminalLayout ? '"IBM Plex Mono", monospace' : '"IBM Plex Sans", "Segoe UI", sans-serif';
+    const fontSize = terminalLayout ? 13 : 14;
   const initialize = (): void => mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'strict',
@@ -225,7 +228,7 @@ export function renderJournalDiagrams(root: ParentNode = document, redraw = fals
     look: 'classic',
     theme: 'base',
     // Sequence layout measures with these top-level font settings too.
-    ...(cyberpunk ? { fontFamily: '"IBM Plex Mono", monospace', fontSize: 13 } : {}),
+    ...(terminalLayout ? { fontFamily, fontSize } : {}),
     themeVariables: {
       background: '#FFFFFF',
       primaryColor: '#E4F2F2',
@@ -235,8 +238,8 @@ export function renderJournalDiagrams(root: ParentNode = document, redraw = fals
       tertiaryColor: '#F6F7F3',
       lineColor: '#5B6872',
       textColor: '#13212B',
-      fontFamily: '"IBM Plex Sans", "Segoe UI", sans-serif',
-      fontSize: '14px',
+      fontFamily,
+      fontSize: `${fontSize}px`,
       ...(document.documentElement.classList.contains('site-theme-dark') ? {
         darkMode: true,
         background: '#191F2B',
@@ -276,8 +279,6 @@ export function renderJournalDiagrams(root: ParentNode = document, redraw = fals
         tertiaryColor: '#0D232C',
         lineColor: '#35D9EF',
         textColor: '#E4E9EE',
-        fontFamily: '"IBM Plex Mono", monospace',
-        fontSize: '13px',
         clusterBkg: '#0B1D25',
         clusterBorder: '#35D9EF',
         edgeLabelBackground: '#08171D',
@@ -299,7 +300,7 @@ export function renderJournalDiagrams(root: ParentNode = document, redraw = fals
       } : {}),
     },
     flowchart: {
-      curve: cyberpunk ? 'stepBefore' : 'basis',
+      curve: terminalLayout ? 'stepBefore' : 'basis',
       diagramPadding: 4,
       htmlLabels: true,
       nodeSpacing: 32,

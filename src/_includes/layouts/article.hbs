@@ -7,7 +7,7 @@
     <a class="skip-link" href="#journal-article">Skip to article</a>
     {{> site-header}}
 
-    <main id="main-content" data-pagefind-body>
+    <main id="main-content" data-pagefind-body{{#if (eq theme "cyberpunk")}} class="journal-article-terminal"{{/if}}>
       <header class="journal-article-hero">
         <div class="shell journal-article-hero-inner">
           <a class="journal-back-link" href="{{articleSection.indexUrl}}"><span aria-hidden="true">←</span> {{articleSection.label}}</a>
@@ -27,7 +27,14 @@
           {{#if subtitle}}
             <p class="journal-article-subtitle">{{{markdownInline subtitle}}}</p>
           {{/if}}
-          <p class="journal-article-lede">{{description}}</p>
+          {{#if description-image}}
+            <div class="journal-article-intro">
+              <p class="journal-article-lede">{{description}}</p>
+              <img class="journal-article-intro-image" src="{{description-image}}" alt="" decoding="async">
+            </div>
+          {{else}}
+            <p class="journal-article-lede">{{description}}</p>
+          {{/if}}
           <p class="journal-byline">By <strong>{{author}}</strong></p>
         </div>
       </header>

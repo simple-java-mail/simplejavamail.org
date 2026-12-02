@@ -98,12 +98,13 @@ The complete date is retained for feed metadata and chronological ordering. Jour
 Optional fields:
 
 - `subtitle`, shown directly below the title; supports inline Markdown such as `~~strikethrough~~`
+- `description-image`, a decorative image beside the article description. Use a path starting with `/assets/`, or leave the field empty.
 - `author`, which defaults to the journal author in `src/_data/site.json`
 - `updated`, formatted as `YYYY-MM-DD`
 - `draft`, which defaults to `false`
 - `banner-type`, `banner-header` and `banner-body`, together defining an article banner
 - `mermaid`, set to `true` when the article contains Mermaid diagrams
-- `theme`, optionally set to `cyberpunk` for a fixed dark article skin; other entries follow the reader's saved light/dark choice from the site header
+- `theme`, optionally set to `cyberpunk` for the terminal-style article layout and palette. Other entries follow the reader's saved light/dark choice from the site header. Workbench palette changes keep the article's authored layout.
 - `series`, with a shared `title` and numeric `part`; add `total` when the final number of parts is known
 - `caseStudy`, with a `company`, short `label`, `description` and numeric `order` for the Case studies index
 

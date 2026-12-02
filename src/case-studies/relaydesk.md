@@ -1,6 +1,7 @@
 ---
 title: "Case study: Everybody Brought Their Own Mail Server"
 description: "In a cyberpunk future, fixers, brokers and businesses coordinate cases through RelayDesk while keeping control of their mail servers. When a password change strands AI coordinator Maya's reply, solo runner Sam uses Simple Java Mail to keep other customers sending and repair the integration safely."
+description-image: "/assets/journal/articles/relaydesk/relaydesk-spiderbot-flowers.png"
 date: "2026-09-12"
 category: "System design"
 caseStudy:
@@ -105,9 +106,18 @@ Kestrel Outfitters sells drones, spare parts and field equipment for riggers and
 
 Maya handles Kestrel's routine support cases inside RelayDesk. She's an AI case coordinator; the woman in the portrait is her avatar. Kestrel lets her inspect its support records and send replies, but its mail settings remain Kestrel's responsibility. We'll see *Anika* taking care of that later.
 
+</div>
+
+<div class="journal-persona-copy journal-persona-copy--follow-up">
+
 A shopper wants to know where their **Logicoma MKII** spider-bot has gone. Maya finds it waiting at a collection point and submits the directions through Kestrel's approved mail service, but the message gets stuck: Kestrel rotated an SMTP password on Friday afternoon, and RelayDesk is still using the old one. RelayDesk posts an integration-repair gig, the job that drew Sam out of the bar. RelayDesk always pays well.
 
 </div>
+
+<figure class="journal-captioned journal-persona-scene">
+  <a href="/assets/journal/articles/relaydesk/relaydesk-logicoma-mkii-collection-point.jpg"><img class="journal-persona-image" src="/assets/journal/articles/relaydesk/relaydesk-logicoma-mkii-collection-point.jpg" alt="The Logicoma MKII spider-bot pokes its limbs out of its crate at a postal depot." width="1254" height="706" loading="lazy" decoding="async"></a>
+  <figcaption>The Singularity, thwarted by Scandinavian phonetics.</figcaption>
+</figure>
 </div>
 
 <div class="journal-persona-block journal-persona-intro journal-persona-intro--portrait-left">

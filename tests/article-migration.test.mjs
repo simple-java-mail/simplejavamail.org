@@ -35,6 +35,22 @@ test("case studies are independently tagged and share the article renderer with 
   assert.throws(() => caseStudyData.eleventyDataSchema({ ...data, date: "2026-02-30" }));
 });
 
+test("the optional description image uses the same asset paths for Journal entries and case studies", () => {
+  const image = "/assets/journal/articles/relaydesk/relaydesk-spiderbot-flowers.png";
+  for (const section of [journalData, caseStudyData]) {
+    const entry = { ...data, articleSection: section.articleSection };
+    assert.doesNotThrow(() => section.eleventyDataSchema({ ...entry, "description-image": image }));
+
+    for (const value of [undefined, null, ""]) {
+      assert.doesNotThrow(() => section.eleventyDataSchema({ ...entry, "description-image": value }));
+    }
+
+    assert.throws(() => section.eleventyDataSchema({
+      ...entry, "description-image": "/images/outside-asset-folder.png",
+    }), /\/assets\//);
+  }
+});
+
 test("case-study permalink, structured data and discussion share the company URL", () => {
   const expected = "/case-studies/relaydesk.html";
   assert.equal(articleUrl(data), expected);

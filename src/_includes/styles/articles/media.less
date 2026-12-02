@@ -65,7 +65,7 @@
 .journal-persona-block { display: flow-root; clear: both; }
 .journal-persona-copy { display: flow-root; }
 @media (min-width: 721px) {
-  .journal-prose .journal-captioned:has(.journal-persona-image.image-align-left) {
+  .journal-prose .journal-captioned:has(.journal-persona-image:where(.image-align-left)) {
     float: left;
     margin: @space-2xs @space-lg @space-md 0;
   }

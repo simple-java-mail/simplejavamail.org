@@ -1,0 +1,224 @@
+// Character introductions
+.journal-persona-intro {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: @space-md @space-lg;
+  margin: @space-lg 0 @space-xl;
+  padding: @space-md @space-lg @space-lg;
+  background: @surface;
+  box-shadow: inset 0 0 0 1px @line;
+}
+
+.journal-persona-header {
+  position: relative;
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: @space-2xs @space-sm;
+  padding: @space-xs 42px @space-sm 0;
+  border-bottom: 1px solid @line;
+  font-family: @font-mono;
+}
+
+.journal-persona-header strong {
+  color: @teal-deep;
+  font-size: 0.9rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.journal-persona-header span { color: @steel; font-size: 0.6rem; }
+.journal-persona-header .journal-persona-stats { color: @journal-green; }
+
+.journal-prose .journal-persona-intro > :is(.journal-captioned, .journal-persona-scene) {
+  float: none;
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  width: 100%;
+  margin: 0;
+}
+
+.journal-persona-intro > .journal-persona-copy { grid-column: 1; grid-row: 2; min-width: 0; }
+.journal-persona-intro > .journal-persona-copy--follow-up,
+.journal-prose .journal-persona-intro > .journal-persona-scene {
+  grid-row: 3;
+  align-self: center;
+}
+.journal-persona-intro .journal-persona-copy p:last-child { margin-bottom: 0; }
+.journal-prose .journal-persona-image { padding: 0; }
+.journal-prose .journal-persona-intro .journal-persona-image { border-width: 2px; }
+.journal-persona-intro--portrait-left { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+.journal-prose .journal-persona-intro--portrait-left > .journal-captioned { grid-column: 1; }
+.journal-persona-intro--portrait-left > .journal-persona-copy { grid-column: 2; }
+
+@media (min-width: 721px) {
+  // Balance the caption with space above the image to keep its center aligned.
+  .journal-persona-scene {
+    display: grid;
+    grid-template-rows: 1fr auto 1fr;
+  }
+  .journal-persona-scene > a { grid-row: 2; }
+  .journal-persona-scene > figcaption { grid-row: 3; }
+}
+
+@media (max-width: 720px) {
+  .journal-persona-intro { grid-template-columns: minmax(0, 1fr); padding: @space-md; }
+  .journal-prose .journal-persona-intro > :is(.journal-captioned, .journal-persona-scene) {
+    grid-column: 1;
+    grid-row: 2;
+    width: min(100%, 22rem);
+    justify-self: center;
+  }
+  .journal-persona-intro > .journal-persona-copy { grid-column: 1; grid-row: 3; }
+  .journal-persona-intro > .journal-persona-copy--follow-up { grid-row: 4; }
+  .journal-prose .journal-persona-intro > .journal-persona-scene { grid-row: 5; }
+}
+
+// Mission report
+.journal-prose .journal-mission-debrief {
+  position: relative;
+  margin: @space-lg 0 0;
+  padding: @space-lg;
+  border: 1px solid @line;
+  border-top: 2px solid @teal;
+  background: @surface;
+  color: @ink;
+  font-family: @font-mono;
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.journal-prose .journal-mission-title {
+  margin: 0 0 @space-md;
+  color: @teal-deep;
+  font-size: 0.95rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+.journal-mission-debrief dl,
+.journal-mission-crew {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: @space-xs @space-sm;
+}
+.journal-mission-debrief dl { margin: 0; }
+.journal-mission-opening { margin-bottom: @space-md; }
+.journal-prose .journal-mission-story { margin: 0; color: inherit; font-size: inherit; }
+
+.journal-prose img.journal-mission-mascot {
+  position: absolute;
+  top: 50%;
+  // Center in the unused right-hand portion of the crew rows.
+  right: 110px;
+  display: block;
+  width: 160px;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  transform: translate(50%, -50%);
+  pointer-events: none;
+}
+
+.journal-mission-debrief dt,
+.journal-mission-debrief dd { margin: 0; }
+.journal-mission-debrief dt { color: @teal-deep; }
+.journal-mission-crew { position: relative; grid-column: 1 / -1; }
+.journal-mission-result {
+  display: grid;
+  grid-template-columns: clamp(36px, 6vw, 48px) minmax(0, 1fr);
+  align-items: center;
+  gap: @space-sm;
+  padding-right: 220px;
+}
+.journal-prose img.journal-mission-portrait {
+  display: block;
+  width: clamp(36px, 6vw, 48px);
+  height: clamp(36px, 6vw, 48px);
+  margin: 0;
+  padding: 0;
+  border: 1px solid @teal;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.journal-mission-debrief :is(.journal-mission-data-label, .journal-mission-reward) {
+  margin-top: @space-xs;
+  padding-top: @space-sm;
+  border-top: 1px solid @line;
+}
+.journal-mission-debrief .journal-mission-data-label {
+  grid-column: 1 / -1;
+  align-self: start;
+  color: @teal-deep;
+  letter-spacing: 0.05em;
+}
+.journal-mission-data {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+.journal-mission-data > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.4rem;
+  border: 1px solid @line;
+  background: @paper;
+  color: @steel;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", Menlo, Monaco, monospace;
+  font-size: 0.64rem;
+  line-height: 1.45;
+  letter-spacing: 0.015em;
+}
+.journal-mission-artifact { color: @steel; }
+.journal-mission-data strong { color: @ink; font-weight: 650; }
+.journal-mission-rarity {
+  margin-left: 0.12rem;
+  color: @teal-deep;
+  font-size: 0.49rem;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+.journal-mission-badge-icon {
+  flex: 0 0 auto;
+  width: 0.8rem;
+  height: 0.8rem;
+  fill: none;
+  stroke: @teal-deep;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.journal-mission-data > .journal-mission-item--rare { border-color: @journal-blue-line; background: @journal-blue-tint; }
+.journal-mission-item--rare .journal-mission-rarity { color: @journal-blue; }
+.journal-mission-item--rare .journal-mission-badge-icon { stroke: @journal-blue; }
+.journal-mission-data > .journal-mission-item--elite { border-color: @journal-green-line; background: @journal-green-tint; }
+.journal-mission-item--elite .journal-mission-rarity { color: @journal-green; }
+.journal-mission-item--elite .journal-mission-badge-icon { stroke: @journal-green; }
+.journal-mission-data > .journal-mission-item--legendary { border-color: @amber; background: @amber-tint; }
+.journal-mission-item--legendary .journal-mission-rarity { color: @ink; }
+.journal-mission-item--legendary .journal-mission-badge-icon { stroke: @amber; }
+.journal-prose .journal-mission-signoff { margin: @space-md 0 0; color: inherit; font-size: inherit; }
+
+@media (max-width: 640px) {
+  .journal-mission-crew { padding-top: 72px; }
+  .journal-prose img.journal-mission-mascot {
+    top: 0;
+    right: 0;
+    width: 112px;
+    transform: none;
+  }
+  .journal-mission-result { padding-right: 0; }
+}

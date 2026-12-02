@@ -17,6 +17,7 @@ const articleData = z.object({
   title: nonBlankText,
   subtitle: nonBlankText.optional(),
   description: nonBlankText,
+  "description-image": z.union([z.literal(""), nonBlankText.startsWith("/assets/")]).nullish(),
   category: nonBlankText,
   date: dateValue,
   author: nonBlankText.optional(),
