@@ -17,6 +17,40 @@
 .journal-image-overlay { position: relative; }
 .journal-prose .journal-image-overlay > img { display: block; width: 100%; margin: 0; }
 .journal-prose .journal-image-overlay > img.journal-image-overlay-mark { position: absolute; pointer-events: none; }
+
+.journal-eldritch-frame { container: eldritch-frame / inline-size; }
+.journal-prose .journal-eldritch-frame > div {
+  box-sizing: border-box;
+  min-block-size: calc(100cqw * 1456 / 1007);
+  display: grid;
+  align-content: center;
+  margin-block: @space-lg @space-sm;
+  padding: @space-xs @space-sm;
+  border: solid transparent;
+  // Match the slices to their proportions in the 1007px-wide PNG.
+  border-width: 38.53cqw 23.54cqw 29.79cqw;
+  border-image: url("/assets/journal/articles/set-phasers-to-synchronize/ornate-eldritch-ocean-frame.png") 388 237 300;
+}
+
+.journal-prose .journal-eldritch-frame h5 { margin: 0 0 @space-xs; text-align: center; }
+.journal-prose .journal-eldritch-frame ol {
+  margin: 0;
+  padding-inline-start: 2.5em;
+  font-size: max(0.67rem, 1.7cqw);
+  line-height: 1.6;
+  list-style-type: upper-roman;
+}
+
+@container eldritch-frame (max-width: 36rem) {
+  .journal-prose .journal-eldritch-frame > div {
+    padding-inline: @space-2xs;
+    border-width: 52cqw 10cqw 39cqw;
+  }
+}
+
+.journal-prose .journal-eldritch-reaction { margin-block: 0 @space-xs; }
+.journal-prose .journal-eldritch-reaction > img { display: block; margin-block: 0; }
+
 .journal-prose img.image-align-left { margin-left: 0; margin-right: auto; }
 .journal-prose img.image-align-right { margin-left: auto; margin-right: 0; }
 .journal-prose .journal-captioned:has(> img.image-align-left, > a > img.image-align-left) > figcaption { text-align: left; }
