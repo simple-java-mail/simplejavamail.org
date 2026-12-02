@@ -187,7 +187,7 @@ public class YourEmailService {
 
   <section>
     <div class="wide full-width-example">
-      <p>Say your notification worker needs a shorter idle timeout for its async threads and a specific port for its SOCKS bridge.
+      <p>Say your notification worker needs a shorter idle timeout for its async threads and a specific SOCKS proxy endpoint.
         Declare a <code class="inline language-java">Mailer</code> bean and build it from the injected factory so it still uses your Spring settings.</p>
       <pre><code class="small">@Configuration
 public class MailConfiguration {
@@ -200,18 +200,22 @@ public class MailConfiguration {
                     .withKeepAliveTime(Duration.ofSeconds(5))
                     .build())
                 .withProxyConfig(SocksProxyConfig.builder()
-                    .withBridgePort(7777)
+                    .withHost("proxy.example.com").withPort(1080)
                     .build())
                 .buildMailer();
     }
 }
 </code></pre>
-      <p>If Spring also declares the bridge port, the two values must agree by default. When you mean for the bean to override an explicit deployment
+      <p>If Spring also declares the proxy host or port, the values must agree by default. When you mean for the bean to override an explicit deployment
         value, use <code>withConnectionConflictPolicy(ConnectionConflictPolicy.ALLOW_EXPLICIT_OVERRIDES)</code> or the property below.
         Settings the bean leaves alone still come from the applicable imported values.</p>
       <pre><code class="language-yaml small">simplejavamail:
   connection:
     conflictpolicy: ALLOW_EXPLICIT_OVERRIDES</code></pre>
+      <p>Authenticated SOCKS connects directly through the optional client module. Configure the remote proxy endpoint and credentials; remove
+        obsolete bridge-port settings, including relaxed Spring and locked forms. See
+        <a href="configuration.html#section-proxy-bridge-ports">authenticated proxy settings</a> and
+        <a href="migration-notes-10.0.0.html#proxy-bridge-port">the migration examples</a>.</p>
       <p>Use <code>simplejavamail.locked.connection.conflictpolicy=REJECT_CONFLICTS</code> when the deployment requires strict handling.
         Existing value locks and mandatory transport rules remain binding in both modes.</p>
       <p>Boot supplies each of the three beans independently. Choose the bean to replace based on what you need to change.</p>

@@ -26,7 +26,9 @@ Counting sends, admitting more work and cancelling it have each needed their own
 
 [Twenty years](/journal/the-early-days-of-simple-java-mail.html) in, Simple Java Mail employs a bunch of concurrency patterns, but [ten years ago](https://github.com/bbottema/simple-java-mail/commit/21634338b8c1c9cde8f5eaa591fb1e5d28371284), shortly after I added authenticated SOCKS proxy support, I reached for the [Phaser](https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/util/concurrent/Phaser.html).
 
-The [SOCKS bridge](/configuration.html#section-proxy-bridge-ports) is a small local server that forwards JavaMail's unauthenticated proxy connections through an authenticated SOCKS proxy. It must start when needed, stay alive while sends depend on it, and stop when the last one finishes. I covered its origins in [A tale of two proxies](/journal/the-libraries-behind-simple-java-mail.html#a-tale-of-two-proxies).
+The former SOCKS bridge was a small local server that forwarded JavaMail's unauthenticated proxy connections through an authenticated SOCKS proxy. It had to start when needed, stay alive while sends depended on it, and stop when the last one finished. I covered its origins in [A tale of two proxies](/journal/the-libraries-behind-simple-java-mail.html#a-tale-of-two-proxies).
+
+The excerpts below trace earlier versions of the bridge's synchronization code. The current implementation authenticates directly through Angus's transport-socket hook and has no local bridge or bridge-port setting. Use the [current proxy guide](/configuration.html#section-proxy-bridge-ports) for that setup; the older, commit-pinned code here illustrates how the ownership and synchronization problem evolved.
 
 I couldn't know the number of sends beforehand, and new ones could arrive while others were running. A `CountDownLatch` can only count down from its initial count, while a `CyclicBarrier` brings a fixed number of participants together. A `Phaser` supported the changing group: sends registered before submission and deregistered when finished. The last one out could turn off the lights.
 

@@ -51,7 +51,7 @@ See <a href="/understanding-configuration.html">Understanding configuration</a> 
       <li><a href="#socket-timeouts" class="indent">Socket timeouts</a></li>
       <li><a href="#connection-conflicts" class="indent">Conflicting connection settings</a></li>
       <li><a href="#section-proxy">SOCKS proxies</a></li>
-      <li><a href="#section-proxy-bridge-ports" class="indent">Authenticated proxy bridge ports</a></li>
+      <li><a href="#section-proxy-bridge-ports" class="indent">Authenticated SOCKS proxy settings</a></li>
       <li><a href="#section-config-properties">Properties files</a></li>
       <li><a href="#section-config-snapshot" class="indent">When changes take effect</a></li>
       <li><a href="#section-typed-config-keys" class="indent">Read configuration values in Java</a></li>
@@ -265,7 +265,7 @@ public Mailer inhouseMailer(SimpleJavaMail mail) {
 <div class="doc-table-wrap" tabindex="0" aria-label="Mailer configuration groups"><table><thead><tr><th>Mailer method</th><th>Configuration value</th><th>Settings</th></tr></thead><tbody>
         <tr><td><code>withConnectionPoolConfig(...)</code></td><td><code>ConnectionPoolConfig</code></td><td>Connection counts, claim timeout, expiration and clustering.</td></tr>
         <tr><td><code>withAsyncExecutionConfig(...)</code></td><td><code>AsyncExecutionConfig</code></td><td>Worker count, keep-alive, waiting queue and admission, or a supplied executor.</td></tr>
-        <tr><td><code>withProxyConfig(...)</code></td><td><code>SocksProxyConfig</code></td><td>SOCKS endpoint, credentials and local bridge port.</td></tr>
+        <tr><td><code>withProxyConfig(...)</code></td><td><code>SocksProxyConfig</code></td><td>SOCKS endpoint and credentials.</td></tr>
         <tr><td><code>withSendingLimitsConfig(...)</code></td><td><code>SendingLimitsConfig</code></td><td>Message/recipient rates and shared allowance.</td></tr>
         <tr><td><code>withConnectionConfig(...)</code></td><td><code>ConnectionConfig</code></td><td>Socket timeouts, local binding, EHLO hostname and legacy content compatibility.</td></tr>
         <tr><td><code>withTlsConfig(...)</code></td><td><code>TlsConfig</code></td><td>Trust, hostname checks, SSL factories and optional STARTTLS.</td></tr>
@@ -324,7 +324,7 @@ mailerBuilder
 <pre><code class="small">// skip actually sending email, just log it
 mailerBuilder.withTransportModeLoggingOnly(true);
 </code></pre>
-<pre><code class="small">// custom SSL connection factory (note: breaks setups with authenticated proxy!)
+<pre><code class="small">// custom SSL connection factory
 mailerBuilder.withTlsConfig(TlsConfig.builder()
     .withCustomSSLFactoryClass("org.mypackage.MySSLFactory")
     // or an already constructed factory; an instance takes precedence over the class
@@ -566,24 +566,24 @@ Conflicting explicit endpoints are rejected by default. With
 a Java host alone retains an applicable raw port. See the
 <a href="/understanding-configuration.html#connection-conflicts">connection conflict policy</a>.
 </p>
-      <p>With authentication, <code>mailer.getProxyConfig()</code> describes the remote proxy, while the effective Session connects to the local
-        bridge. Its allocated loopback port is separate from the remote proxy port.</p>
+      <p>For authentication, the optional client logs in to the remote SOCKS proxy and opens the SMTP tunnel before Angus starts SMTP or TLS.
+        No local proxy server or forwarding worker is needed. Credentials stay with their Mailer.</p>
+      <p><code>mailer.getProxyConfig()</code> and the effective Session describe the same remote proxy endpoint.</p>
 
 
 
-      <p>See <a href="configuration.html#section-proxy-bridge-ports">Authenticated proxy bridge ports</a> for automatic loopback ports,
-        optional fixed ports, and applications that use more than one authenticated-proxy Mailer.</p>
+      <p>See <a href="#section-proxy-bridge-ports">authenticated SOCKS proxy settings</a> for provider requirements,
+        factory choices and setup boundaries.</p>
     </div>
   </section>
 
   <a href="#section-proxy-bridge-ports" id="section-proxy-bridge-ports" class="section-link h3">&sect;</a>
-  {{#> components/feature-heading-h3 socks=true}}Authenticated proxy bridge ports{{/components/feature-heading-h3}}
+  {{#> components/feature-heading-h3 socks=true}}Authenticated SOCKS proxy settings{{/components/feature-heading-h3}}
 
   <section>
     <div class="wide full-width-example">
       <p>If your worker reaches the mail relay through an authenticated SOCKS proxy, give the Mailer the remote host, port
-        and credentials. By default, the operating system picks a free port for the local bridge on <code>127.0.0.1</code>, so different
-        Mailers can run without coordinating local ports.</p>
+        and credentials. Its client opens each connection directly through the Angus transport-socket hook. No local port needs to be configured.</p>
 <pre><code class="language-java">SocksProxyConfig proxy = SocksProxyConfig.builder()
     .withHost("proxy.example.com")
     .withPort(1080)
@@ -596,43 +596,40 @@ Mailer mailer = SimpleJavaMail.fromDefaults().mailerBuilder()
     .withTransportStrategy(TransportStrategy.SMTP_TLS)
     .withProxyConfig(proxy)
     .buildMailer();</code></pre>
-      <p>When you need a fixed local port, pass the edited config to <code>withProxyConfig(...)</code> before building the Mailer.
-        You can also set <code>simplejavamail.proxy.socks5bridge.port=1081</code> in your factory configuration.</p>
-<pre><code class="language-java">SocksProxyConfig fixedPortProxy = proxy.toBuilder().withBridgePort(1081).build();</code></pre>
-      <p><code>1080</code> is the remote proxy port in this example. The bridge port is a separate setting.
-        Use <code>0</code> for automatic selection.</p>
+      <p><code>1080</code> is the remote proxy port in this example. Remove obsolete local bridge-port Java calls, CLI options and
+        <code>simplejavamail.proxy.socks5bridge.port</code> settings, including zero, locked, named-mailer, environment and Spring forms.
+        See <a href="migration-notes-10.0.0.html#proxy-bridge-port">the migration examples</a>.</p>
+
+      <p>Authenticated SOCKS requires an Angus provider with the independent transport-socket hook. An older or unsupported provider fails before connecting.
+        The same supplied Session, provider, ordinary/TLS factory choices and trust policy are preserved; no JVM-wide <code>Authenticator</code> is installed.</p>
 
       <details class="doc-disclosure">
-        <summary>Find the active port and troubleshoot proxy setup</summary>
+        <summary>Inspect and troubleshoot proxy setup</summary>
         <ul>
-          <li><strong>Inspect the port.</strong> Before opening SMTP, the Mailer writes the selected local port to
-            <code>mail.smtp.socks.port</code> or <code>mail.smtps.socks.port</code> on its effective Session.
-            An automatically selected port may change when the bridge restarts.</li>
+          <li><strong>Inspect the endpoint.</strong> The effective Session's <code>mail.smtp.socks.host</code>/<code>port</code> or
+            <code>mail.smtps.socks.host</code>/<code>port</code> describe the remote proxy.</li>
           <li><strong>Check lengths and ranges.</strong> For active authenticated routes, the username and password each need
             1 through 255 UTF-8 bytes. Non-ASCII characters may take more than one byte. Active remote proxy ports must be
-            1 through 65535 and local bridge ports 0 through 65535. <code>buildMailer()</code> checks the effective values before
+            1 through 65535. <code>buildMailer()</code> checks the effective values before
             allocating owned resources. Building or inspecting a <code>SocksProxyConfig</code> only records or reads your choices.</li>
           <li><strong>Check proxy replies.</strong> Setup requires complete, valid authentication and CONNECT replies. A truncated
             CONNECT reply or invalid protocol field stops setup before SMTP begins. Proxy authentication traces omit the
             username/password packet regardless of Jakarta Mail's debug settings.</li>
-          <li><strong>Check DNS and address handling.</strong> The local hop is IPv4 loopback. Remote proxies and destinations
-            support IPv4 and IPv6. If local resolution fails, the provider/JDK can pass the domain name through SOCKS for remote
+          <li><strong>Check DNS and address handling.</strong> Remote proxies and destinations support IPv4 and IPv6. If local resolution fails, the provider/JDK can pass the domain name through SOCKS for remote
             resolution. Anonymous SOCKS routes use the provider directly. A typed anonymous IPv6 address stays intact on
             managed Angus connections. Supplied Sessions and custom factories follow their provider's handling.</li>
         </ul>
       </details>
       <details class="doc-disclosure">
-        <summary>Concurrent sends, timeouts and bridge shutdown</summary>
+        <summary>Concurrent connections, timeouts and cleanup</summary>
         <ul>
-          <li><strong>Setup slots.</strong> Work through one Mailer shares its bridge. An established tunnel frees its setup slot.
-            If setup is at capacity, the new setup is refused. Active tunnels remain usable, and idle setup workers can retire
-            without extra configuration.</li>
-          <li><strong>Timeouts.</strong> The SMTP client's socket timeouts govern its waits after SOCKS setup. The bridge adds
-            no read or idle timeout. The pool's lifetime settings govern idle pooled connections.</li>
-          <li><strong>Cleanup.</strong> A disconnect, timeout or cancellation during proxy setup closes that pending remote
-            connection. Other connections are independent. With no active proxy operations, the listener stops accepting
-            connections and closes unfinished setups from that listener. Established pooled or retained tunnels stay usable
-            until their transports close.</li>
+          <li><strong>Setup.</strong> Each connection owns its authenticated socket. Building or inspecting a Mailer does not start proxy
+            negotiation, even with a nonzero core pool size. Healthy pooled or retained sockets can stay open while another connection starts.</li>
+          <li><strong>Timeouts.</strong> One connection-timeout budget covers TCP, authentication and CONNECT. After setup,
+            Angus applies the ordinary SMTP read and write timeouts. The pool's lifetime settings govern idle pooled connections.</li>
+          <li><strong>Cleanup.</strong> Supported cancellation and deadlines close the captured upstream socket during setup or established I/O.
+            Other connections remain independent. Supplied Sessions and custom factories keep their existing
+            <a href="sending-and-execution.html#section-send-deadlines">physical-abort support checks</a>.</li>
         </ul>
       </details>
     </div>
@@ -942,8 +939,6 @@ simplejavamail.proxy.host=proxy.default.com
 simplejavamail.proxy.port=1080
 simplejavamail.proxy.username=username proxy
 simplejavamail.proxy.password=password proxy
-# 0 lets the operating system select an available loopback bridge port
-simplejavamail.proxy.socks5bridge.port=0
 # Shared socket timeout fallback, in milliseconds
 simplejavamail.defaults.sessiontimeoutmillis=60000
 # Optional per-operation overrides, also in milliseconds

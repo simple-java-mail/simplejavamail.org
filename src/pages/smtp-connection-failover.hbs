@@ -107,7 +107,7 @@ try (Mailer alternative = mail.mailerBuilder()
       <thead><tr><th>What failed on A</th><th>What the Mailer does</th></tr></thead><tbody>
         <tr><td>DNS lookup, connection refusal, unreachable endpoint, timeout or disconnect during setup, or a temporary service-unavailable setup reply</td>
           <td>Can try B with the default policy.</td></tr>
-        <tr><td>Rejected credentials, such as SMTP <code>535</code></td>
+        <tr><td>Rejected SMTP credentials, such as <code>535</code>, or a known SOCKS proxy login rejection</td>
           <td>Stops by default. Set <code>withFailoverOnAuthenticationFailure(true)</code> to allow B.</td></tr>
         <tr><td>Certificate or hostname verification</td>
           <td>Stops by default. Set <code>withFailoverOnCertificateVerificationFailure(true)</code> if your deployment approves B.
@@ -116,6 +116,9 @@ try (Mailer alternative = mail.mailerBuilder()
           until claim timeout, cancellation, shutdown, or the overall send deadline</td>
           <td>Stops this send.</td></tr>
       </tbody></table></div>
+
+    <p>The authentication permission applies to fresh and cached rejection facts. A malformed SOCKS reply remains an unknown failure, and enabling
+      certificate-failure failover does not authorize a rejected login. Each selected destination keeps its own credentials, TLS checks and locks.</p>
 
     <h3>Follow an outage until the primary recovers</h3>
     <ol>

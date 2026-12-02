@@ -455,6 +455,8 @@ send.requestCancellation();</code></pre>
           also checks new registrations until its last Session is removed.</li>
         <li><strong>Aborting a pooled socket.</strong> Managed Angus can close the socket without waiting for the SMTP monitor. Aborting
           a pooled connection invalidates and disposes of the lease, so a later borrower cannot inherit the cancellation.</li>
+        <li><strong>Authenticated SOCKS.</strong> The physical upstream socket is captured before proxy setup. Supported abort closes that socket during
+          setup or established SMTP I/O, without waiting for a local relay to notice EOF. Supplied Sessions and custom factories retain their existing support checks.</li>
         <li><strong>Write timers.</strong> Physical connections on a managed Angus Session share one lazy daemon timer thread. Returning
           a lease or aborting its raw socket leaves the connection's timer reference in place until disposal. The last disposal stops the
           thread. A later connection can start it again. The application owns any scheduler it supplies.

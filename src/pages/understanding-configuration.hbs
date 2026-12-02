@@ -412,6 +412,10 @@ try (Mailer mailer = builder.buildMailer()) {
           returns unsupported without connecting. For custom protocols, use the provider's properties.</li>
         <li><strong>TLS.</strong> Configure custom SSL factories and opportunistic TLS directly on the supplied Session.
           Use a Session created by Simple Java Mail if the library should make those construction choices.</li>
+        <li><strong>Authenticated SOCKS.</strong> Choosing an authenticated proxy allows its socket decoration on this same Angus Session.
+          The provider, existing raw/TLS factory choices and trust policy remain in place. The selected provider must support the transport-socket hook;
+          connectivity does not automatically grant physical cancellation or deadline support. See
+          <a href="configuration.html#section-proxy-bridge-ports">authenticated proxy settings</a>.</li>
       </ul>
     </details>
   </div>

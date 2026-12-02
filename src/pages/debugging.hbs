@@ -407,7 +407,7 @@ CompletableFuture&lt;SmtpConnectionReport&gt; pending =
       </p>
       <p>
         The synchronous methods always run on the caller's thread. <code>mailer.async().probeConnection()</code> and
-        <code>mailer.async().probeConnection(true)</code> use the Mailer's executor and complete after transport and proxy cleanup have been attempted.
+        <code>mailer.async().probeConnection(true)</code> use the Mailer's executor and complete after connection cleanup has been attempted.
         Execution mode is selected by the view, not by configuration. Connection failures become reports; scheduling and Mailer-shutdown failures
         complete an async future exceptionally.
       </p>
@@ -497,6 +497,8 @@ Failure at STARTTLS: STARTTLS did not complete.</code></pre>
           A pooled Mailer probes its configured endpoint. With supported Angus connections, the report uses the provider's effective port.
           For example, a supplied Session with <code>mail.smtp.port=0x9db</code> connects to and reports <code>2523</code>. An absent or
           unusable value falls back to the provider's protocol default.</li>
+        <li><strong>Authenticated proxy.</strong> A probe opens a fresh direct connection through the selected SOCKS proxy. It does not borrow a send connection
+          or its abort state. The provider must support the Angus transport-socket hook.</li>
         <li><strong>Timing and cancellation.</strong> The provider timeouts apply. The mail-send deadline and mail-send observer apply to sends.
           The reported elapsed time starts when the probe begins running, after any executor queue wait. An in-flight probe continues after
           its future is cancelled.</li>
@@ -718,10 +720,9 @@ try {
           <li><strong>"org.simplejavamail.internal.dkimsupport"</strong></li>
           <li><strong>"org.simplejavamail.internal.smimesupport"</strong></li>
           <li><strong>"org.simplejavamail.internal.authenticatedsockssupport"</strong></li>
-          <li><strong>"socks5bridge"</strong></li>
         </ul>
-        <p>The latter two are for the proxy bridge that is used for
-          <a href="/configuration.html#section-proxy">authenticated proxy connections</a>.
+        <p>The authenticated SOCKS logger describes proxy negotiation without logging the username/password packet.
+          See <a href="/configuration.html#section-proxy">authenticated proxy connections</a>.
         </p>
       </div>
       <p>
@@ -755,16 +756,15 @@ try {
             &lt;PatternLayout pattern=&quot;%d{HH:mm:ss} [%t] %-5level %c{1} - %msg%n&quot; /&gt;
         &lt;/Console&gt;
         &lt;Console name=&quot;simpleConsole&quot; target=&quot;SYSTEM_OUT&quot;&gt;
-            &lt;PatternLayout pattern=&quot;%d Simple Java Mail SOCKS5 bridge - %level %m%n&quot; /&gt;
+            &lt;PatternLayout pattern=&quot;%d Simple Java Mail SOCKS - %level %m%n&quot; /&gt;
         &lt;/Console&gt;
     &lt;/appenders&gt;
     &lt;Loggers&gt;
         &lt;Logger name=&quot;org.simplejavamail&quot; level=&quot;trace&quot;/&gt;
         &lt;!-- in case you&#39;re using authenticated proxy --&gt;
-        &lt;Logger name=&quot;socks5bridge&quot; level=&quot;info&quot; additivity=&quot;false&quot;&gt;
+        &lt;Logger name=&quot;org.simplejavamail.internal.authenticatedsockssupport&quot; level=&quot;info&quot; additivity=&quot;false&quot;&gt;
             &lt;AppenderRef ref=&quot;simpleConsole&quot; /&gt;
         &lt;/Logger&gt;
-        &lt;Logger name=&quot;org.simplejavamail.internal.authenticatedsockssupport&quot; level=&quot;warn&quot;/&gt;
 
         &lt;Root level=&quot;warn&quot;&gt;
             &lt;AppenderRef ref=&quot;console&quot; /&gt;
@@ -796,16 +796,15 @@ try {
     &lt;/appender&gt;
     &lt;appender name=&quot;simpleConsole&quot; class=&quot;ch.qos.logback.core.ConsoleAppender&quot;&gt;
         &lt;encoder&gt;
-            &lt;pattern&gt;%d Simple Java Mail SOCKS5 bridge - %level %m%n&lt;/pattern&gt;
+            &lt;pattern&gt;%d Simple Java Mail SOCKS - %level %m%n&lt;/pattern&gt;
         &lt;/encoder&gt;
     &lt;/appender&gt;
 
     &lt;logger name=&quot;org.simplejavamail&quot; level=&quot;TRACE&quot;/&gt;
     &lt;!-- in case you&#39;re using authenticated proxy --&gt;
-    &lt;logger name=&quot;socks5bridge&quot; level=&quot;INFO&quot; additivity=&quot;false&quot;&gt;
+    &lt;logger name=&quot;org.simplejavamail.internal.authenticatedsockssupport&quot; level=&quot;INFO&quot; additivity=&quot;false&quot;&gt;
         &lt;appender-ref ref=&quot;simpleConsole&quot; /&gt;
     &lt;/logger&gt;
-    &lt;logger name=&quot;org.simplejavamail.internal.authenticatedsockssupport&quot; level=&quot;WARN&quot;/&gt;
 
     &lt;root level=&quot;WARN&quot;&gt;
         &lt;appender-ref ref=&quot;console&quot; /&gt;

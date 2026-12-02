@@ -442,6 +442,9 @@ Use a server that supports RFC 8689, or clear the requirement for this email. No
 				  <li><strong>Choose an instance or class.</strong> A class-based factory needs a public static
 				    <code>getDefault()</code> method. In a modular application, export its package to
 				    <code>org.simplejavamail.mailprovider.angus</code> or pass an instance. The factory is initialized lazily.</li>
+				  <li><strong>Authenticated SOCKS.</strong> The proxy client logs in and opens the tunnel before Angus applies TLS.
+				    Your supplied Session, provider and factory choices stay in place, including client certificates, trust checks, SNI and the SMTP hostname.
+				    Working connectivity does not add <a href="sending-and-execution.html#section-send-deadlines">physical-abort support</a> to an opaque factory.</li>
 				</ul>
 			</div>
 			<div class="side">
