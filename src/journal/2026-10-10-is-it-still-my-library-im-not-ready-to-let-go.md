@@ -5,7 +5,7 @@ date: "2026-11-24"
 category: "Maintainer practice"
 mermaid: true
 typora-root-url: ..
-typora-copy-images-to: ../assets/journal/articles/is-it-still-my-library
+typora-copy-images-to: ../assets/journal/articles/is-it-still-my-library-im-not-ready-to-let-go
 ---
 
 I asked a coding agent to implement SMTP connection failover in Simple Java Mail. The public API looked deceptively simple: _If connecting to one approved server fails, try another, within the rules the application has chosen_. Great addition. How complicated could it be?
@@ -118,7 +118,7 @@ When I hand over the whole job, am I still the developer, or just the user dishi
 
 For hobby tools that solve a short-/medium-term problem, I've had agents generate whole applications without reviewing any of the implementation. That makes me extremely productive; I can get a first version running in a few hours. For example, I'm editing this article in a custom generated markdown editor that allows me to edit it directly in the rendered final result. The ability to create tools like this is a total game-changer.
 
-[![Article Workbench showing this draft with a paragraph selected in the rendered article and highlighted in the Markdown source](/assets/journal/articles/is-it-still-my-library/article-workbench-markdown-editor.png)](/assets/journal/articles/is-it-still-my-library/article-workbench-markdown-editor.png)
+[![Article Workbench showing this draft with a paragraph selected in the rendered article and highlighted in the Markdown source](/assets/journal/articles/is-it-still-my-library-im-not-ready-to-let-go/article-workbench-markdown-editor.png)](/assets/journal/articles/is-it-still-my-library-im-not-ready-to-let-go/article-workbench-markdown-editor.png)
 
 *Editing this very paragraph in the Article Workbench*
 
@@ -186,7 +186,7 @@ If I can ask for just the parts of Photoshop I need for one job, what exactly am
 
 I picture asking for the software I need today and adapting it as the job changes. **Star Trek’s food replicator, but for software.**
 
-[![A desktop software replicator turns a prompt for a task manager into a ready-to-run project](/assets/journal/articles/is-it-still-my-library/software-replicator.jpg "Software replicator")](/assets/journal/articles/is-it-still-my-library/software-replicator.jpg)
+[![A desktop software replicator turns a prompt for a task manager into a ready-to-run project](/assets/journal/articles/is-it-still-my-library-im-not-ready-to-let-go/software-replicator.jpg "Software replicator")](/assets/journal/articles/is-it-still-my-library-im-not-ready-to-let-go/software-replicator.jpg)
 
 Someone could ask an agent to build an app that includes sending email, and **the agent might pick Simple Java Mail without the customer ever seeing the SJM website**.
 

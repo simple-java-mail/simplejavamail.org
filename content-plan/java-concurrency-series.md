@@ -1,8 +1,8 @@
 # Concurrency article: consolidated scope
 
 The concurrency material now belongs in one Journal article:
-`src/journal/2026-09-08-set-phasers-to-synchronize.md`, at
-`/journal/set-phasers-to-synchronize.html`. It is not a series. The former
+`src/journal/2026-09-08-set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail.md`, at
+`/journal/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail.html`. It is not a series. The former
 follow-up topics have been folded into the expanded draft where they add a
 distinct concurrency concern; no additional article pages are planned here.
 

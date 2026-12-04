@@ -78,7 +78,7 @@ Still, an issue on GitHub sometimes feels like an open wound and is never far fr
 
 ### Other projects
 
-Sometimes I spend months on something else, like an Android app or a cloud project, and Simple Java Mail takes a backseat. Occasionally I come back carrying something useful, like [connection pooling](/journal/the-libraries-behind-simple-java-mail.html#a-small-pool-grew-into-a-stack), and discover I have three more repositories that now also need updates. That’s how one thread leak in SJM ended up taking four releases to fix.
+Sometimes I spend months on something else, like an Android app or a cloud project, and Simple Java Mail takes a backseat. Occasionally I come back carrying something useful, like [connection pooling](/journal/im-a-hack-the-libraries-behind-simple-java-mail.html#a-small-pool-grew-into-a-stack), and discover I have three more repositories that now also need updates. That’s how one thread leak in SJM ended up taking four releases to fix.
 
 ### Episodes of hyperfocus
 
@@ -162,7 +162,7 @@ I also explained that I had been busy with other projects, private life and beco
 
 With an agent I could start an investigation, go back to the rest of my life, read the findings later, narrow the problem and then set the next piece in motion. Even a short wait gave me time to check how Codex was doing, review something or steer it in another direction.
 
-A month later I went back to the same issue to say, ["Well, you got your wish :)"](https://github.com/bbottema/simple-java-mail/issues/612#issuecomment-4912878717). Version 9.0.0 had landed. As 10.0.0 took shape, I did start to [question my relationship with Simple Java Mail](/journal/is-it-still-my-library.html).
+A month later I went back to the same issue to say, ["Well, you got your wish :)"](https://github.com/bbottema/simple-java-mail/issues/612#issuecomment-4912878717). Version 9.0.0 had landed. As 10.0.0 took shape, I did start to [question my relationship with Simple Java Mail](/journal/is-it-still-my-library-im-not-ready-to-let-go.html).
 
 ## Another burst, probably
 

@@ -50,7 +50,7 @@ import {
 } from "../src/_lib/sourceforge-archive.mjs";
 
 test("the marked words in the Phaser article read as the poem with all disclosures closed", () => {
-  const source = readFileSync(new URL("../src/journal/2026-09-08-set-phasers-to-synchronize.md", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/journal/2026-09-08-set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail.md", import.meta.url), "utf8");
   const document = parseDocument(createMarkdownLibrary().render(source));
   for (const disclosure of DomUtils.findAll(node => node.name === "details", document.children)) {
     DomUtils.removeElement(disclosure);
@@ -338,12 +338,12 @@ test("sequence system images preserve proportions, labels and lifelines with a n
 
 test("Journal paste targets keep assets with their article rather than in shared buckets", () => {
   const articles = [
-    ["2026-08-29-simple-java-mails-origin-story.md", "origin-story"],
+    ["2026-08-29-simple-java-mails-origin-story.md", "simple-java-mails-origin-story"],
     ["2026-09-01-the-early-days-of-simple-java-mail.md", "the-early-days-of-simple-java-mail"],
-    ["2026-09-02-the-libraries-behind-simple-java-mail.md", "the-libraries-behind-simple-java-mail"],
+    ["2026-09-02-im-a-hack-the-libraries-behind-simple-java-mail.md", "im-a-hack-the-libraries-behind-simple-java-mail"],
     ["2026-09-03-the-library-i-keep-coming-back-to.md", "the-library-i-keep-coming-back-to"],
-    ["2026-09-08-set-phasers-to-synchronize.md", "set-phasers-to-synchronize"],
-    ["2026-09-09-what-simple-java-mail-10-is-for.md", "what-simple-java-mail-10-is-for"],
+    ["2026-09-08-set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail.md", "set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail"],
+    ["2026-09-09-so-lets-discuss-simple-java-mail-10.md", "so-lets-discuss-simple-java-mail-10"],
   ];
   for (const [filename, slug] of articles) {
     const article = readFileSync(new URL(`../src/journal/${filename}`, import.meta.url), "utf8");

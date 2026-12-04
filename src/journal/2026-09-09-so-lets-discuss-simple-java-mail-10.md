@@ -5,19 +5,19 @@ date: "2026-09-09"
 category: "Maintainer practice"
 draft: true
 typora-root-url: ..
-typora-copy-images-to: ../assets/journal/articles/what-simple-java-mail-10-is-for
+typora-copy-images-to: ../assets/journal/articles/so-lets-discuss-simple-java-mail-10
 banner-type: info
 banner-header: "From the author"
 banner-body: "I wanted to give version 10 more space than a release note. Coding agents helped me build it, and helped me shape this draft too. I'm excited about what the library has become, even if keeping up with it has been quite a ride."
 ---
 
-[![A maintainer grips luminous controls as giant AI coding hands expand an SJM apparatus into a growing software architecture amid a storm of SMTP envelopes](/assets/journal/articles/what-simple-java-mail-10-is-for/sjm-singularity-10.0.0.jpg "The local singularity")](/assets/journal/articles/what-simple-java-mail-10-is-for/sjm-singularity-10.0.0.jpg)
+[![A maintainer grips luminous controls as giant AI coding hands expand an SJM apparatus into a growing software architecture amid a storm of SMTP envelopes](/assets/journal/articles/so-lets-discuss-simple-java-mail-10/sjm-singularity-10.0.0.jpg "The local singularity")](/assets/journal/articles/so-lets-discuss-simple-java-mail-10/sjm-singularity-10.0.0.jpg)
 
 *The agents keep building, the mail keeps flying, and I'm still holding the reins.*
 
 Simple Java Mail 10 is the result of what I can only describe as a local singularity. Almost twenty years of carefully accumulated structure met coding agents capable of turning months of intent into days of implementation. The project began growing faster than I could keep every implementation detail in my head.
 
-That led to the rather uncomfortable question of whether it was [still my library](/journal/is-it-still-my-library.html). I'll leave the identity crisis over there for now. Here I want to look at what came out of the explosion, because the answer has changed how I think about SJM's place in an application.
+That led to the rather uncomfortable question of whether it was [still my library](/journal/is-it-still-my-library-im-not-ready-to-let-go.html). I'll leave the identity crisis over there for now. Here I want to look at what came out of the explosion, because the answer has changed how I think about SJM's place in an application.
 
 It has grown into an enterprise-grade application-mail framework. Quite a mouthful for something called Simple Java Mail, but I think version 10 earns it.
 

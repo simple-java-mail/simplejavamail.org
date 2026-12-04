@@ -76,6 +76,10 @@ test("discussion overrides accept canonical case studies without weakening origi
 test("renamed Journal entries use their current slugs for pages, schema and discussions", () => {
   const articles = [
     ["2026-09-01-the-early-days-of-simple-java-mail.md", "The Early Days of Simple Java Mail", "/journal/the-early-days-of-simple-java-mail.html"],
+    ["2026-09-02-im-a-hack-the-libraries-behind-simple-java-mail.md", "I'm a hack: The Libraries Behind Simple Java Mail", "/journal/im-a-hack-the-libraries-behind-simple-java-mail.html"],
+    ["2026-09-08-set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail.md", "Set Phasers to Synchronize: Concurrency Lessons from Simple Java Mail", "/journal/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail.html"],
+    ["2026-09-09-so-lets-discuss-simple-java-mail-10.md", "So, let's discuss Simple Java Mail 10", "/journal/so-lets-discuss-simple-java-mail-10.html"],
+    ["2026-10-10-is-it-still-my-library-im-not-ready-to-let-go.md", "Is It Still My Library? I’m Not Ready to Let Go.", "/journal/is-it-still-my-library-im-not-ready-to-let-go.html"],
   ];
   for (const [filename, title, expectedUrl] of articles) {
     const source = readFileSync(new URL(`../src/journal/${filename}`, import.meta.url), "utf8");

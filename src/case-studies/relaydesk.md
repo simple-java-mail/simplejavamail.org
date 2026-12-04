@@ -675,6 +675,6 @@ To adapt RelayDesk's sending code for your own application, start with the [Java
 
 Want to explore that wiring in a small running application? The [RelayDesk strategic pattern](/patterns/relaydesk.html) adds a Docker stack around these helpers, with separate synthetic customer servers and executable isolation/replacement scenarios.
 
-[![RelayDesk’s spiderbot squares off with Cthulhu. Read Set Phasers to Synchronize.](/assets/journal/articles/set-phasers-to-synchronize/relaydesk-spiderbot-vs-cthulhu.png)](/journal/set-phasers-to-synchronize.html)
+[![RelayDesk’s spiderbot squares off with Cthulhu. Read Set Phasers to Synchronize.](/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/relaydesk-spiderbot-vs-cthulhu.png)](/journal/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail.html)
 
 *Looking for another fun article?*

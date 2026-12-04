@@ -12,7 +12,7 @@ theme: dark
 theme-locked: true
 article-style: lovecraftian
 typora-root-url: ..
-typora-copy-images-to: ../assets/journal/articles/set-phasers-to-synchronize
+typora-copy-images-to: ../assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail
 banner-type: info
 banner-header: "From the author"
 banner-body: |-
@@ -23,7 +23,7 @@ banner-body: |-
 
 The last one out could turn off the lights. That was the idea behind Simple Java Mail’s SOCKS bridge. The hard part was knowing whether the last send really was the last one.
 
-![A retro-futurist space officer fires a beam that brings floating clocks into sync.](/assets/journal/articles/set-phasers-to-synchronize/set-phasers-to-synchronize.jpg)
+![A retro-futurist space officer fires a beam that brings floating clocks into sync.](/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/set-phasers-to-synchronize.jpg)
 
 *Set phasers to ~~stun~~ synchronize!*
 
@@ -39,7 +39,7 @@ Imagine Eva in sales emailing a quote to a customer. At the next desk, Max sends
 
 <div class="journal-floorboard-trace">
 
-The two sends could share a little local bridge that forwarded JavaMail’s unauthenticated proxy connections through an authenticated SOCKS proxy. Suppose Eva’s send finishes just as Max’s is about to connect. If his send has already registered, Eva’s worker has to leave the bridge running for him. I covered its origins in [A tale of two proxies](/journal/the-libraries-behind-simple-java-mail.html#a-tale-of-two-proxies).
+The two sends could share a little local bridge that forwarded JavaMail’s unauthenticated proxy connections through an authenticated SOCKS proxy. Suppose Eva’s send finishes just as Max’s is about to connect. If his send has already registered, Eva’s worker has to leave the bridge running for him. I covered its origins in [A tale of two proxies](/journal/im-a-hack-the-libraries-behind-simple-java-mail.html#a-tale-of-two-proxies).
 
 New sends could arrive while it was running, so in 2016 I reached for a [`Phaser`](https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/util/concurrent/Phaser.html). With a `Phaser`, sends could register before submission and deregister when they finished. And because it sounded really cool.
 
@@ -92,7 +92,7 @@ I’d been using the `Phaser` to keep count. By May 2019 I’d replaced it with 
   <aside class="journal-field-margin journal-field-margin--loose" data-eldritch-phase="dream" aria-label="Field notebook">
     <span class="journal-field-ramble">Dreamt I had the night watch on a footbridge over the mudflats. By lamplight I ticked off a name in my book for each pair of boots that reached the far bank. Must stop reading about counters in bed.</span>
   </aside>
-  <img src="/assets/journal/articles/set-phasers-to-synchronize/field-note-moonlit-footbridge.png" width="431" height="186" alt="Pencil sketch of people crossing a footbridge by moonlight" loading="lazy" decoding="async">
+  <img src="/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/field-note-moonlit-footbridge.png" width="431" height="186" alt="Pencil sketch of people crossing a footbridge by moonlight" loading="lazy" decoding="async">
 </div>
 
 Take the [atomic counter](https://docs.oracle.com/en/java/javase/11/docs/api/java.base/java/util/concurrent/atomic/AtomicInteger.html) on its own for a moment. Eva’s worker sees the count drop to zero. Before it calls `stop()`, Max’s send registers and brings the count back up to one. Both updates are correct, yet Eva’s worker is about to shut down the bridge Max needs.
@@ -180,7 +180,7 @@ lock send counter {   // New sends take this lock to register.
 </div>
 <figcaption class="journal-field-margin" data-eldritch-phase="intrusion">
   <span class="journal-field-ramble">My front door gave three clicks this morning. I kept my hand on the latch until the boots had gone by. It took a pin to get the salt out of the keyhole.</span>
-  <img class="journal-field-specimen journal-field-specimen--glimpse" src="/assets/journal/articles/set-phasers-to-synchronize/field-note-spawn.webp" width="420" height="280" alt="" loading="lazy" decoding="async">
+  <img class="journal-field-specimen journal-field-specimen--glimpse" src="/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/field-note-spawn.webp" width="420" height="280" alt="" loading="lazy" decoding="async">
 </figcaption>
 </figure>
 
@@ -218,8 +218,8 @@ I added [a transport socket hook to Angus](https://github.com/eclipse-ee4j/angus
 </div>
 
 <figure class="journal-eldritch-reaction">
-  <a href="/assets/journal/articles/set-phasers-to-synchronize/Captain%20SJM%E2%80%99s%20Explosive%20Shock%20Gasp.jpg">
-    <img src="/assets/journal/articles/set-phasers-to-synchronize/Captain%20SJM%E2%80%99s%20Explosive%20Shock%20Gasp.jpg" alt="Captain SJM gasps in shock" title="Captain SJM’s reaction">
+  <a href="/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/Captain%20SJM%E2%80%99s%20Explosive%20Shock%20Gasp.jpg">
+    <img src="/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/Captain%20SJM%E2%80%99s%20Explosive%20Shock%20Gasp.jpg" alt="Captain SJM gasps in shock" title="Captain SJM’s reaction">
   </a>
 </figure>
 
@@ -320,7 +320,7 @@ quoteSend.requestCancellation();
 </div>
 <figcaption class="journal-field-margin" data-eldritch-phase="missing-time">
   <span class="journal-field-ramble">I tore the ticket at noon. Woke at dusk to find the halves stitched together <span data-eldritch-word="2">with care.</span> My name was down twice. On the back I’d written “<span data-eldritch-word="3">Your key</span> is safe with me.”</span>
-  <img class="journal-field-specimen journal-field-specimen--glimpse" src="/assets/journal/articles/set-phasers-to-synchronize/field-note-dark-ones.webp" width="400" height="267" alt="" loading="lazy" decoding="async">
+  <img class="journal-field-specimen journal-field-specimen--glimpse" src="/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/field-note-dark-ones.webp" width="400" height="267" alt="" loading="lazy" decoding="async">
 </figcaption>
 </figure>
 
@@ -388,7 +388,7 @@ mailerBuilder
 </div>
 <figcaption class="journal-field-margin" data-eldritch-phase="fracture">
   <span class="journal-field-ramble">With Eva’s shell to my ear I’m carrying her quote upstairs. <span data-eldritch-word="4">The third step</span> creaks under me. With Max’s, I hear it from the foot <span data-eldritch-word="4">of the stair.</span> <span data-eldritch-word="5">And</span> it’s my shoe making the noise both times.</span>
-  <img class="journal-field-specimen" src="/assets/journal/articles/set-phasers-to-synchronize/field-note-shell-pair.webp" width="448" height="240" alt="" loading="lazy" decoding="async">
+  <img class="journal-field-specimen" src="/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/field-note-shell-pair.webp" width="448" height="240" alt="" loading="lazy" decoding="async">
   <span class="journal-field-specimen-labels" aria-hidden="true"><span>Eva</span><span>Max</span></span>
 </figcaption>
 </figure>
@@ -455,7 +455,7 @@ try (Mailer mailer = mailerBuilder
 </div>
 <figcaption class="journal-field-margin" data-eldritch-phase="dispatch">
   <span class="journal-field-ramble">Two knocks, then five, then silence. I heard <span data-eldritch-word="6">them</span> at my desk and felt each knock in my knuckles on the far bank.</span>
-  <img class="journal-field-specimen" src="/assets/journal/articles/set-phasers-to-synchronize/field-note-shell-cross-section.webp" width="400" height="366" alt="" loading="lazy" decoding="async">
+  <img class="journal-field-specimen" src="/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/field-note-shell-cross-section.webp" width="400" height="366" alt="" loading="lazy" decoding="async">
 </figcaption>
 </figure>
 
@@ -509,6 +509,6 @@ There's still the [deadline](/sending-and-execution.html#section-send-deadlines)
 
 Or not. I thought I was writing a concurrency article with a theatre metaphor. A few shell sketches later, I was wondering how much eye contact a Java tutorial should make.
 
-[![RelayDesk’s spiderbot squares off with Cthulhu. Read the RelayDesk case study.](/assets/journal/articles/set-phasers-to-synchronize/relaydesk-spiderbot-vs-cthulhu.png)](/case-studies/relaydesk.html)
+[![RelayDesk’s spiderbot squares off with Cthulhu. Read the RelayDesk case study.](/assets/journal/articles/set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail/relaydesk-spiderbot-vs-cthulhu.png)](/case-studies/relaydesk.html)
 
 *Looking for another fun article?*

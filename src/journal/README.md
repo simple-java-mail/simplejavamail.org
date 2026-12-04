@@ -11,7 +11,7 @@ src/journal/2026-08-26-what-belongs-in-simple-java-mail.md
 -> /journal/what-belongs-in-simple-java-mail.html
 ```
 
-Use lowercase kebab-case after the date. Eleventy automatically removes the date prefix from `page.fileSlug`, so the date does not appear in the permanent URL. Changing only that prefix is safe; changing the words after it changes the URL.
+Use the full article title in lowercase kebab-case after the date. Drop apostrophes and turn other punctuation between words into hyphens. Eleventy automatically removes the date prefix from `page.fileSlug`, so the date does not appear in the permanent URL. Changing only that prefix is safe; changing the words after it changes the URL.
 
 The filename date is for sorting files. The `date` in front matter remains the publication date used by the website and feed.
 
@@ -30,7 +30,7 @@ typora-root-url: ..
 typora-copy-images-to: ../assets/journal/articles/your-article-slug
 ```
 
-`typora-root-url` lets Typora preview site-root image paths such as `/assets/journal/articles/your-article-slug/example.png`. Set `typora-copy-images-to` to that article's asset folder, replacing `your-article-slug` with its stable short name. Images pasted or dragged into the document then stay with the article instead of accumulating in a shared folder. These settings are authoring metadata only and are not rendered into the website.
+`typora-root-url` lets Typora preview site-root image paths such as `/assets/journal/articles/your-article-slug/example.png`. Set `typora-copy-images-to` to that article's asset folder, replacing `your-article-slug` with the slug from its filename. Images pasted or dragged into the document then stay with the article instead of accumulating in a shared folder. These settings are authoring metadata only and are not rendered into the website.
 
 ### Asset organization
 
@@ -170,7 +170,7 @@ For alphabetical file sorting, give the parts consecutive filename dates while k
 
 ```text
 2026-09-01-the-early-days-of-simple-java-mail.md
-2026-09-02-the-libraries-behind-simple-java-mail.md
+2026-09-02-im-a-hack-the-libraries-behind-simple-java-mail.md
 2026-09-03-the-library-i-keep-coming-back-to.md
 ```
 
