@@ -1,3 +1,6 @@
+.journal-prose .journal-tool-comparison-table :is(th, td) { min-width: 0; }
+.journal-tool-comparison-lists { display: none; }
+
 @media (max-width: 980px) {
   .journal-prose pre.mermaid.mermaid-compact svg { max-height: 600px; }
   .journal-article-grid { grid-template-columns: 1fr; gap: @space-2xl; }
@@ -12,6 +15,9 @@
 @media (max-width: 720px) {
   .journal-article-intro { grid-template-columns: minmax(0, 1fr); }
   .journal-article-intro-image { justify-self: center; width: min(24%, 9rem); }
+  .journal-tool-comparison-table { display: none; }
+  .journal-tool-comparison-lists { display: block; }
+  .journal-prose .journal-tool-comparison-lists > p { margin-bottom: @space-xs; }
   .journal-prose .journal-captioned:has(.journal-persona-image) {
     float: none;
     width: min(100%, 22rem);

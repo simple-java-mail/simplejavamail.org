@@ -1,0 +1,251 @@
+@font-face {
+  font-family: "SJM Eldritch Ink";
+  src: url("/assets/lib/eldritch-ink.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+}
+
+@property --eldritch-coda-blend {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+
+:root[data-eldritch-coda-fade] { transition: --eldritch-coda-blend 400ms ease-out; }
+
+.journal-article-lovecraftian {
+  --floorboard-mark: #547D70;
+  --floorboard-grain: rgba(57, 78, 70, 0.12);
+  --floorboard-wash: rgba(119, 146, 122, 0.2);
+  --floorboard-lamp: #795932;
+  --eldritch-ink: #724738;
+  --eldritch-red: #8A2637;
+
+  position: relative;
+  isolation: isolate;
+}
+
+.journal-article-lovecraftian,
+:where(.journal-theme-lovecraftian) .journal-article-page > main {
+  background: @paper;
+
+  .journal-article-hero {
+    position: relative;
+    isolation: isolate;
+    border-bottom-color: var(--floorboard-mark);
+    background: radial-gradient(ellipse at 90% 30%, var(--floorboard-wash), transparent 66%);
+  }
+  .journal-article-hero::before {
+    position: absolute;
+    inset: 0 0 0 42%;
+    z-index: -1;
+    background: repeating-linear-gradient(87deg, transparent 0 3.65rem, var(--floorboard-grain) 3.65rem 3.72rem);
+    mask-image: linear-gradient(90deg, transparent, #000);
+    pointer-events: none;
+    content: "";
+  }
+  .journal-article-hero .eyebrow { color: var(--floorboard-lamp); }
+  .journal-heading-anchor { color: var(--floorboard-mark); }
+  .journal-record-rail { border-top-color: var(--floorboard-mark); }
+}
+
+.journal-article-lovecraftian {
+  .journal-article-hero h1,
+  .journal-prose .journal-eldritch-frame h5 {
+    font-family: "Texturina", Georgia, serif;
+    font-weight: 600;
+  }
+  .journal-article-hero h1 {
+    max-width: 980px;
+    font-size: clamp(2.35rem, 5.75vw, 4.7rem);
+    letter-spacing: -0.035em;
+    line-height: 1.12;
+  }
+
+  .journal-floorboard-trace {
+    position: relative;
+    padding-inline-start: clamp(0.55rem, 1.3vw, 1.2rem);
+    border-inline-start: 1px solid var(--floorboard-mark);
+    border-image: linear-gradient(transparent, var(--floorboard-mark) 20%) 1;
+  }
+  .journal-floorboard-trace::after {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-start: -1px;
+    width: 0.9rem;
+    height: 1px;
+    background: var(--floorboard-mark);
+    pointer-events: none;
+    content: "";
+  }
+}
+
+.site-theme-dark:not(.journal-theme-cyberpunk) .journal-article-lovecraftian,
+.site-theme-dark.journal-theme-lovecraftian {
+  @eldritch-paper: #141B19;
+  @eldritch-surface: #20302E;
+  @eldritch-strong-surface: #273A38;
+  @eldritch-type: #E5E0CC;
+  @eldritch-steel: #B5C4B8;
+  @eldritch-line: #435851;
+  @eldritch-teal: #87B7A7;
+  @eldritch-teal-deep: #A5CABC;
+  @floorboard-mark: #6C9F91;
+
+  --paper: @eldritch-paper;
+  --surface: @eldritch-surface;
+  --strong-surface: @eldritch-strong-surface;
+  --ink: @eldritch-type;
+  --steel: @eldritch-steel;
+  --line: @eldritch-line;
+  --teal: @eldritch-teal;
+  --teal-deep: @eldritch-teal-deep;
+  --floorboard-mark: @floorboard-mark;
+  --floorboard-grain: rgba(135, 183, 167, 0.16);
+  --floorboard-wash: rgba(31, 84, 76, 0.34);
+  --floorboard-lamp: #D2AE79;
+  --eldritch-ink: #E2B787;
+  --eldritch-red: #D85A65;
+
+  &:where([data-eldritch-coda-fade] *) {
+    @blend: var(--eldritch-coda-blend);
+    --paper: color-mix(in srgb, @eldritch-paper, @dark-paper @blend);
+    --surface: color-mix(in srgb, @eldritch-surface, @dark-surface @blend);
+    --strong-surface: color-mix(in srgb, @eldritch-strong-surface, @dark-strong-surface @blend);
+    --ink: color-mix(in srgb, @eldritch-type, @dark-ink @blend);
+    --steel: color-mix(in srgb, @eldritch-steel, @dark-steel @blend);
+    --line: color-mix(in srgb, @eldritch-line, @dark-line @blend);
+    --teal: color-mix(in srgb, @eldritch-teal, @dark-teal @blend);
+    --teal-deep: color-mix(in srgb, @eldritch-teal-deep, @dark-teal @blend);
+    --floorboard-mark: color-mix(in srgb, @floorboard-mark, @dark-line @blend);
+  }
+}
+
+.journal-eldritch-backdrop {
+  position: fixed;
+  z-index: -1;
+  // Chrome keeps bottom-fixed layers in place as its top toolbar slides.
+  inset: auto 0 0;
+  height: 100vh;
+  height: 100svh;
+  overflow: clip;
+  pointer-events: none;
+}
+.journal-eldritch-watermark {
+  position: relative;
+  top: clamp(2.5rem, 9vh, 6rem);
+  top: clamp(2.5rem, 9svh, 6rem);
+  width: min(94vw, 1060px);
+  margin-inline: auto;
+}
+.journal-eldritch-face {
+  position: relative;
+  opacity: var(--eldritch-opacity, 0.004);
+}
+.journal-eldritch-face > img { display: block; width: 100%; height: auto; }
+.journal-eldritch-face,
+.journal-eldritch-eye-glow { transition: opacity 180ms linear; }
+.journal-eldritch-eye,
+.journal-eldritch-eye-glow {
+  position: absolute;
+  top: 28.2%;
+  width: 5.85%;
+  height: 2.55%;
+  overflow: hidden;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.journal-eldritch-eye--left { left: 39.55%; }
+.journal-eldritch-eye--right { left: 60.5%; }
+.journal-eldritch-eye > span,
+.journal-eldritch-eye-glow::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 43%;
+  height: 95%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.journal-eldritch-eye > span {
+  background: radial-gradient(ellipse, #1A201D 48%, #424B41 69%, transparent 76%);
+}
+.journal-eldritch-eye-glow { opacity: var(--eldritch-eye-glow, 0); }
+.journal-eldritch-eye-glow::before {
+  background: radial-gradient(ellipse at center, #FF615A, #E52C42 26%, fade(#A91B32, 65%) 49%, transparent 76%);
+  content: "";
+}
+
+.journal-prose [data-eldritch-word] {
+  position: relative;
+  isolation: isolate;
+  display: inline-block;
+  max-width: 100%;
+}
+.journal-prose [data-eldritch-amber] { color: var(--eldritch-ink); }
+.journal-prose [data-eldritch-tone="red"] { --eldritch-ink: var(--eldritch-red); }
+.journal-prose .journal-field-margin { --eldritch-ink: #79401E; }
+.journal-eldritch-glyph {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: visible;
+  color: inherit;
+  font: inherit;
+  opacity: 0.68;
+  pointer-events: none;
+  user-select: none;
+}
+.journal-eldritch-glyph > span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font: normal 400 1em/1 "SJM Eldritch Ink";
+  font-synthesis: none;
+  letter-spacing: normal;
+  white-space: pre;
+}
+.journal-eldritch-glyph > span::before { content: attr(data-eldritch-ink); }
+[data-eldritch-amber] > .journal-eldritch-glyph { -webkit-text-stroke: 0.035em currentColor; }
+.journal-field-margin .journal-eldritch-glyph { opacity: 0.45; }
+
+.journal-prose .journal-eldritch-whisper {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0.7rem @space-md auto;
+  padding: 0.6rem 0.5rem 0.85rem;
+  color: inherit;
+  font: 500 0.82rem/1.35 @font-mono;
+  letter-spacing: 0.075em;
+}
+.journal-eldritch-whisper .journal-eldritch-glyph { opacity: 0.6; }
+
+.journal-prose .journal-eldritch-impact {
+  position: relative;
+  isolation: isolate;
+  padding-block: clamp(2rem, 5vw, 3.5rem) clamp(2.7rem, 7vw, 4.6rem);
+}
+.journal-eldritch-impact .journal-eldritch-glyph { opacity: 0.78; }
+.journal-prose .journal-eldritch-chant {
+  margin: @space-lg 0 @space-xl;
+  color: var(--floorboard-lamp);
+  font: 500 0.86rem/1.65 @font-mono;
+  letter-spacing: 0.055em;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .journal-eldritch-eye-glow { opacity: calc(var(--eldritch-eye-glow, 0) * 1.1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journal-eldritch-face,
+  .journal-eldritch-eye-glow { transition: none; }
+  .journal-prose .journal-eldritch-impact { padding-block: 1.6rem 2.45rem; }
+}
+@media print {
+  .journal-eldritch-backdrop,
+  .journal-eldritch-glyph { display: none; }
+  .journal-prose [data-eldritch-amber] { color: inherit; }
+  .journal-prose .journal-eldritch-impact { padding-block: 0; }
+}

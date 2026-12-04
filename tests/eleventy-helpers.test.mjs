@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import Handlebars from "handlebars";
+import { DomUtils, parseDocument } from "htmlparser2";
 import less from "less";
 import ts from "typescript";
 import { createTemplateHelpers } from "../src/_lib/template-helpers.mjs";
@@ -48,12 +49,75 @@ import {
   sourceForgeArchiveLink,
 } from "../src/_lib/sourceforge-archive.mjs";
 
+test("the marked words in the Phaser article read as the poem with all disclosures closed", () => {
+  const source = readFileSync(new URL("../src/journal/2026-09-08-set-phasers-to-synchronize.md", import.meta.url), "utf8");
+  const document = parseDocument(createMarkdownLibrary().render(source));
+  for (const disclosure of DomUtils.findAll(node => node.name === "details", document.children)) {
+    DomUtils.removeElement(disclosure);
+  }
+  const fragments = DomUtils.findAll(node => Object.hasOwn(node.attribs, "data-eldritch-word"), document.children);
+  const lines = [];
+  let previousLine = 0;
+  for (const fragment of fragments) {
+    const line = Number(fragment.attribs["data-eldritch-word"]);
+    if (lines.length === 0 || line !== previousLine) {
+      assert.equal(line, previousLine + 1, "poem lines must occur in reading order");
+      lines.push([]);
+      previousLine = line;
+    }
+    lines.at(-1).push(DomUtils.textContent(fragment));
+  }
+  assert.deepEqual(lines.map(words => words.join(" ")), [
+    "Hush now. Lie still. I'll keep your place,",
+    "I'll wear your name with care.",
+    "Your key will turn, your left heel scuff",
+    "The third step of the stair.",
+    "And when you cry beneath the floor",
+    "And wake them in the night,",
+    "They'll call your name, and I shall come",
+    "To tell them it's all right.",
+  ]);
+});
+
+test("journal corruption uses the full Eldritchify repertoire on the ink font's blank carriers", () => {
+  const source = readFileSync(new URL("../src/scripts/eldritchify.ts", import.meta.url), "utf8");
+  const script = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  let seed = 41;
+  const math = Object.create(Math);
+  math.random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const context = { exports: {}, Math: math };
+  runInNewContext(script, context);
+
+  const text = "it's all right.\nLie still!";
+  const marked = context.exports.eldritchify(text, 64);
+  assert.equal(context.exports.eldritchify(text, 0), text);
+  assert.equal(marked.replace(/\p{M}/gu, ""), text);
+  assert.doesNotMatch(marked, /[\r\n\t]\p{M}/u);
+  const marks = new Set(context.exports.eldritchify(text.repeat(80), 90).match(/\p{M}/gu));
+  assert.equal(marks.size, 111);
+  assert([...marks].every(mark => /^[\u0300-\u036F]$/u.test(mark)));
+  const clusters = context.exports.inkClusters(marked);
+  assert.equal(clusters.map(cluster => cluster.letter).join(""), text);
+  assert(clusters.filter(cluster => cluster.letter === " ").every(cluster => cluster.ink.startsWith("x")));
+  assert(clusters.filter(cluster => cluster.letter === "\n").every(cluster => !cluster.ink));
+  assert(clusters.filter(cluster => cluster.ink).every(cluster => /^[Hx][\u0300-\u036F]+$/u.test(cluster.ink)));
+  const [lower, upper] = context.exports.inkClusters("i\u0301\u0363A\u0329\u1AB0");
+  assert.equal(lower.ink, "x\u0301\u0363");
+  assert.equal(upper.ink, "H\u0329");
+  assert.equal(readFileSync(new URL("../src/lib/eldritch-ink.woff2", import.meta.url)).toString("ascii", 0, 4), "wOF2");
+});
+
 test("theme bootstrap restores the preference before paint and keeps article skins independent", () => {
   // The blocking bootstrap deliberately uses only plain JavaScript syntax.
   const source = readFileSync(new URL("../src/scripts/theme-init.ts", import.meta.url), "utf8");
-  const bootstrap = (saved, cyberpunk = false, blocked = false) => {
+  const bootstrap = (saved, cyberpunk = false, blocked = false, defaultTheme, themeLocked) => {
     const classes = new Set(cyberpunk ? ["journal-theme-cyberpunk"] : []);
-    const root = { dataset: {}, classList: {
+    const root = { dataset: { defaultTheme, themeLocked }, classList: {
       contains: (name) => classes.has(name),
       toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name),
     } };
@@ -68,6 +132,10 @@ test("theme bootstrap restores the preference before paint and keeps article ski
   assert.deepEqual(bootstrap("invalid"), { preference: "light", dark: false });
   assert.deepEqual(bootstrap("dark", false, true), { preference: "light", dark: false });
   assert.deepEqual(bootstrap("light", true), { preference: "light", dark: true });
+  assert.deepEqual(bootstrap(null, false, false, "dark"), { preference: "dark", dark: true });
+  assert.deepEqual(bootstrap("light", false, false, "dark"), { preference: "light", dark: false });
+  assert.deepEqual(bootstrap("light", false, false, "dark", ""), { preference: "dark", dark: true });
+  assert.deepEqual(bootstrap(null, false, true, "dark"), { preference: "dark", dark: true });
 });
 
 test("dark company-logo treatment targets only the two flat logos and preserves light-mode originals", async () => {

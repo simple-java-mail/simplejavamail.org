@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="language-java{{#if (eq theme "cyberpunk")}} journal-theme-cyberpunk{{/if}}">
+<html lang="en" class="language-java{{#if (eq theme "cyberpunk")}} journal-theme-cyberpunk{{else if (eq theme "dark")}}{{#if theme-locked}} site-theme-dark{{/if}}{{/if}}"{{#if (eq theme "dark")}} data-default-theme="dark"{{/if}}{{#if theme-locked}} data-theme-locked{{/if}}>
   <head>
     {{> head}}
   </head>
@@ -7,7 +7,10 @@
     <a class="skip-link" href="#journal-article">Skip to article</a>
     {{> site-header}}
 
-    <main id="main-content" data-pagefind-body{{#if (eq theme "cyberpunk")}} class="journal-article-terminal"{{/if}}>
+    <main id="main-content" data-pagefind-body{{#if (eq article-style "lovecraftian")}} class="journal-article-lovecraftian"{{else if (eq theme "cyberpunk")}} class="journal-article-terminal"{{/if}}>
+      {{#if (eq article-style "lovecraftian")}}
+        {{> components/eldritch-watermark}}
+      {{/if}}
       <header class="journal-article-hero">
         <div class="shell journal-article-hero-inner">
           <a class="journal-back-link" href="{{articleSection.indexUrl}}"><span aria-hidden="true">←</span> {{articleSection.label}}</a>
@@ -29,11 +32,11 @@
           {{/if}}
           {{#if description-image}}
             <div class="journal-article-intro">
-              <p class="journal-article-lede">{{description}}</p>
+              <p class="journal-article-lede">{{#if lede}}{{lede}}{{else}}{{description}}{{/if}}</p>
               <img class="journal-article-intro-image" src="{{description-image}}" alt="" decoding="async">
             </div>
           {{else}}
-            <p class="journal-article-lede">{{description}}</p>
+            <p class="journal-article-lede">{{#if lede}}{{lede}}{{else}}{{description}}{{/if}}</p>
           {{/if}}
           <p class="journal-byline">By <strong>{{author}}</strong></p>
         </div>
@@ -93,5 +96,8 @@
     {{/if}}
     <script type="module" src="/scripts/site.js"></script>
     <script type="module" src="/scripts/journal-images.js"></script>
+    {{#if (eq article-style "lovecraftian")}}
+      <script type="module" src="/scripts/eldritch-watermark.js"></script>
+    {{/if}}
   </body>
 </html>

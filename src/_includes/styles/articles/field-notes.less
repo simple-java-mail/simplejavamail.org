@@ -1,0 +1,305 @@
+.journal-prose .journal-field-note {
+  --field-folio: url("/assets/journal/articles/set-phasers-to-synchronize/field-folio-survey.webp");
+  --field-chart: url("/assets/journal/articles/set-phasers-to-synchronize/field-folio-chart.webp");
+  --field-folio-angle: -0.5deg;
+  --field-slip-angle: 2deg;
+  --field-paper: #ECE5D1;
+  --field-ruling: repeating-linear-gradient(transparent 0 calc(1.4rem - 1px), rgba(114, 110, 82, 0.12) calc(1.4rem - 1px) 1.4rem);
+  --field-ink: #29362D;
+  --field-stamp: #655139;
+
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(8.75rem, 23%, 10.5rem);
+  align-items: center;
+  gap: clamp(0.65rem, 1.8vw, 1.15rem);
+  min-width: 0;
+  margin: @space-xl 0;
+  padding: clamp(0.9rem, 2.5vw, 1.4rem);
+  color: var(--field-ink);
+}
+
+.journal-field-note::before {
+  position: absolute;
+  z-index: -1;
+  inset: -0.25rem -0.18rem -0.35rem;
+  background: var(--field-folio) center / 100% 100% no-repeat;
+  filter: drop-shadow(0.15rem 0.34rem 0.4rem rgba(0, 0, 0, 0.45));
+  transform: rotate(var(--field-folio-angle));
+  pointer-events: none;
+  content: "";
+}
+
+.journal-prose .journal-field-note--archived { --field-paper: #E8DEC4; --field-slip-angle: -3deg; }
+.journal-prose .journal-field-note--lock-sketch {
+  --field-folio: var(--field-chart);
+  --field-folio-angle: 0.45deg;
+  --field-slip-angle: -4deg;
+  --field-paper: #E4E7D7;
+  --field-ruling:
+    repeating-linear-gradient(transparent 0 0.85rem, rgba(80, 119, 106, 0.14) 0.85rem 0.9rem),
+    repeating-linear-gradient(90deg, transparent 0 0.85rem, rgba(80, 119, 106, 0.14) 0.85rem 0.9rem);
+}
+.journal-prose .journal-field-note--queue { --field-paper: #E5E8DB; --field-stamp: #3F6456; }
+.journal-prose .journal-field-note--handle {
+  --field-paper: #E9E7D7;
+  --field-stamp: #3F6456;
+  --field-folio-angle: 0.55deg;
+  --field-slip-angle: -2deg;
+  --field-scribble-angle: -2deg;
+}
+.journal-prose .journal-field-note--cancel {
+  --field-paper: #EFE3D0;
+  --field-stamp: #833E35;
+  --field-slip-angle: 4deg;
+  --field-scribble-angle: -4deg;
+  margin-inline-end: min(5%, 2.25rem);
+}
+.journal-prose .journal-field-note--lease { --field-slip-angle: 3deg; }
+.journal-prose .journal-field-note--dispatch {
+  --field-folio: var(--field-chart);
+  --field-paper: #E1D9BF;
+  --field-slip-angle: -4deg;
+  --field-scribble-angle: -3deg;
+  --field-stamp: #493328;
+}
+
+.journal-field-code {
+  position: relative;
+  min-width: 0;
+  align-self: start;
+  border: 1px solid rgba(106, 95, 70, 0.35);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.23), transparent 70%),
+    var(--field-ruling),
+    var(--field-paper);
+  box-shadow: 0.13rem 0.2rem 0.34rem rgba(47, 42, 30, 0.34);
+}
+.journal-field-record {
+  display: flex;
+  align-items: center;
+  min-height: 2.6rem;
+  padding: 0.58rem 5.75rem 0.28rem 1rem;
+}
+.journal-field-code::before {
+  position: absolute;
+  z-index: 3;
+  inset: -0.35rem auto auto 0.85rem;
+  width: 3.3rem;
+  height: 0.9rem;
+  background:
+    repeating-linear-gradient(83deg, rgba(126, 111, 76, 0.12) 0 1px, transparent 1px 3px),
+    rgba(198, 180, 130, 0.82);
+  clip-path: polygon(0 14%, 99% 0, 95% 26%, 100% 47%, 96% 67%, 100% 94%, 2% 100%, 5% 72%, 0 48%, 3% 30%);
+  transform: rotate(-9deg);
+  pointer-events: none;
+  content: "";
+}
+.journal-field-note--handle .journal-field-code::before {
+  inset-inline-start: 2.5rem;
+  transform: rotate(7deg);
+}
+.journal-field-note--archived .journal-field-code::before,
+.journal-field-note--lease .journal-field-code::before {
+  inset-block-start: -0.52rem;
+  width: 0.58rem;
+  height: 1.75rem;
+  box-sizing: border-box;
+  border: 2px solid #696452;
+  border-bottom-color: #9B9177;
+  border-radius: 0.4rem;
+  background: transparent;
+  clip-path: none;
+  box-shadow: 1px 1px 1px rgba(58, 50, 37, 0.35);
+  transform: rotate(-12deg);
+}
+
+.journal-prose .journal-field-note .journal-field-code pre:not(.mermaid) {
+  position: static;
+  margin: 0;
+  padding: 0.5rem 1rem 0.92rem;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--field-ink);
+
+  &.code-copy-enabled { overflow: visible; }
+  &::before { content: none; }
+  code .token { color: inherit; text-shadow: none; }
+  code .token.comment { color: #536454; }
+  code :is(.token.keyword, .token.atrule) { color: #355747; }
+  code :is(.token.string, .token.char) { color: #69482F; }
+  code :is(.token.number, .token.constant, .token.boolean) { color: #76493B; }
+  code :is(.token.function, .token.class-name) { color: #344D50; }
+
+  > .copy-code {
+    border-color: #9A896E;
+    background: #DED5BC;
+    color: #354037;
+    opacity: 1;
+
+    &:is(:hover, :focus-visible) { border-color: #6E5B40; background: #D3C9AB; color: #253128; }
+  }
+}
+
+.journal-prose .journal-field-margin {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: start;
+  gap: 0.45rem;
+  min-width: 0;
+  margin: 0.38rem 0.2rem 0.35rem 0.15rem;
+  padding: 0.48rem 0.35rem 0.55rem 0.55rem;
+  background: linear-gradient(#E5DDC8, #E5DDC8) center / calc(100% - 0.85rem) calc(100% - 0.75rem) no-repeat;
+  color: #354135;
+  font: 600 1.15rem/1.13 "Caveat", Georgia, serif;
+}
+.journal-field-margin::before {
+  position: absolute;
+  z-index: -1;
+  inset: -0.8rem -0.58rem -0.5rem -0.65rem;
+  background: url("/assets/journal/articles/set-phasers-to-synchronize/field-note-slip.webp") center / 100% 100% no-repeat;
+  filter: drop-shadow(0.13rem 0.19rem 0.2rem rgba(48, 42, 31, 0.42));
+  transform: rotate(var(--field-slip-angle));
+  pointer-events: none;
+  content: "";
+}
+.journal-prose .journal-field-note--archived > .journal-field-margin { align-self: start; margin-top: 1rem; }
+.journal-field-stamp {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.12rem 0.24rem;
+  border: 3px double currentColor;
+  color: var(--field-stamp);
+  font: 600 0.69rem/1.32 @font-mono;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transform: rotate(-4deg);
+}
+.journal-prose .journal-field-code .journal-field-observation {
+  min-width: 0;
+  margin: 0;
+  padding: 0.48rem 1rem 0.62rem;
+  border-top: 1px dashed rgba(106, 95, 70, 0.45);
+  color: #414B3E;
+  font: 500 0.78rem/1.45 @font-mono;
+}
+.journal-prose .journal-field-observation > code { padding: 0; border: 0; background: transparent; color: inherit; }
+.journal-field-whisper { opacity: 0.2; }
+.journal-field-ramble { min-width: 0; transform: rotate(var(--field-scribble-angle, -0.6deg)); }
+.journal-prose .journal-field-margin img.journal-field-specimen {
+  display: block;
+  width: min(100%, 8rem);
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  mix-blend-mode: multiply;
+}
+.journal-field-specimen-labels {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  width: min(100%, 8rem);
+  font: 500 0.62rem/1 @font-mono;
+  text-align: center;
+}
+.journal-prose .journal-field-margin img.journal-field-specimen--glimpse {
+  opacity: 0.84;
+  transform: rotate(-4deg);
+}
+
+@media (max-width: 720px) {
+  .journal-field-whisper { display: block; }
+  .journal-prose .journal-field-note {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+    margin-inline-end: 0;
+    padding: 0.8rem 0.72rem 0.9rem;
+  }
+  .journal-field-note::before { transform: none; }
+  .journal-prose .journal-field-margin {
+    margin: 0 0.45rem 0 0.3rem;
+    padding: 0.38rem 0.45rem 0.42rem 0.55rem;
+  }
+  .journal-field-margin::before { inset: -0.55rem -0.42rem -0.4rem -0.48rem; }
+  .journal-prose .journal-field-note--archived > .journal-field-margin { margin-top: 0; }
+  .journal-prose .journal-field-margin:has(.journal-field-specimen) {
+    grid-template-columns: minmax(0, 1fr) min(32%, 6rem);
+    align-items: center;
+    column-gap: 0.75rem;
+  }
+  .journal-field-margin:has(.journal-field-specimen) .journal-field-ramble { grid-column: 1; grid-row: 1; }
+  .journal-field-margin .journal-field-specimen { grid-column: 2; grid-row: 1; }
+  .journal-field-margin:has(.journal-field-specimen-labels) .journal-field-ramble { grid-row: 1 / span 2; }
+  .journal-field-specimen-labels { grid-column: 2; grid-row: 2; }
+}
+
+.journal-prose .journal-field-margin--loose {
+  --field-slip-angle: -1deg;
+  box-sizing: border-box;
+  width: min(25rem, calc(100% - 1.6rem));
+  margin: @space-lg 0.8rem @space-lg auto;
+  padding: 0.62rem 0.9rem;
+}
+
+.journal-prose .journal-field-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.9rem, 2vw, 1.4rem);
+  width: min(38rem, calc(100% - 1.6rem));
+  margin: @space-lg 0.8rem @space-lg auto;
+}
+.journal-prose .journal-field-pair > .journal-field-margin--loose {
+  flex: 1 1 17rem;
+  width: auto;
+  margin: 0;
+}
+.journal-prose .journal-field-pair > img {
+  display: block;
+  flex: 1 1 17rem;
+  min-width: 0;
+  max-width: min(100%, 431px);
+  height: auto;
+  margin: 0;
+  border: 0;
+  filter: drop-shadow(0.12rem 0.2rem 0.3rem rgba(0, 0, 0, 0.4));
+}
+
+.journal-prose .journal-field-diary {
+  --field-slip-angle: -0.5deg;
+  box-sizing: border-box;
+  width: min(34rem, calc(100% - 1.6rem));
+  margin: @space-lg auto @space-lg 0.8rem;
+  padding: 1.7rem clamp(1.25rem, 4vw, 2.35rem) 1.55rem;
+  gap: 0.7em;
+  background: none;
+  font-size: 1.24rem;
+  line-height: 1.3;
+}
+.journal-field-diary::before {
+  inset: -0.45rem -0.25rem;
+  border: solid transparent;
+  border-width: 2.2rem 1.3rem 1.4rem 1.15rem;
+  border-image: url("/assets/journal/articles/set-phasers-to-synchronize/field-note-slip.webp") 60 42 32 30 fill;
+  background: none;
+}
+.journal-prose .journal-field-diary p { margin: 0; color: inherit; font: inherit; }
+.journal-prose .journal-field-diary .journal-diary-date {
+  border-bottom: 1px solid #95896B;
+  font-weight: 700;
+}
+.journal-disclosure-note {
+  display: inline-block;
+  margin-inline-start: 0.75rem;
+  color: @steel;
+  font: 500 0.92rem/1.2 "Caveat", Georgia, serif;
+  transform: rotate(-2deg);
+}
+@media (max-width: 520px) {
+  .journal-disclosure-note { display: block; margin: 0.16rem 0 0 1rem; }
+}

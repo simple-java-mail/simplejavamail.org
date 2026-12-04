@@ -17,6 +17,7 @@ const articleData = z.object({
   title: nonBlankText,
   subtitle: nonBlankText.optional(),
   description: nonBlankText,
+  lede: nonBlankText.optional(),
   "description-image": z.union([z.literal(""), nonBlankText.startsWith("/assets/")]).nullish(),
   category: nonBlankText,
   date: dateValue,
@@ -27,7 +28,9 @@ const articleData = z.object({
   "banner-header": nonBlankText.optional(),
   "banner-body": nonBlankText.optional(),
   mermaid: z.boolean().optional(),
-  theme: z.enum(["cyberpunk"]).optional(),
+  theme: z.enum(["cyberpunk", "dark"]).optional(),
+  "theme-locked": z.boolean().optional(),
+  "article-style": z.literal("lovecraftian").optional(),
   series: articleSeries.optional(),
   caseStudy: z.object({
     company: nonBlankText,

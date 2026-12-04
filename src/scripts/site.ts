@@ -16,6 +16,7 @@ const updateThemeToggle = (): void => {
 updateThemeToggle();
 if (themeToggle) themeToggle.hidden = false;
 themeToggle?.addEventListener('click', () => {
+  if (themeToggle.disabled) return;
   const root = document.documentElement;
   const dark = !root.classList.contains('site-theme-dark');
   root.classList.toggle('site-theme-dark', dark);
