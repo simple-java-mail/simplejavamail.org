@@ -1,15 +1,11 @@
 ---
 title: "So, let's discuss Simple Java Mail 10"
-description: "I used to measure changes to Simple Java Mail in evenings. Coding agents gave me room to look further afield for version 10, and the release took me all the way into the mail transport itself."
-date: "2026-09-09"
+description: "As my spare time got scarcer, I set aside some changes I'd have loved to make to Simple Java Mail. Coding agents gave me room to look further afield for version 10, and the release took me all the way into the mail transport itself, and beyond."
+date: "2026-12-06"
 category: "Maintainer practice"
-draft: true
 mermaid: true
 typora-root-url: ..
 typora-copy-images-to: ../assets/journal/articles/so-lets-discuss-simple-java-mail-10
-banner-type: info
-banner-header: "From the author"
-banner-body: "I wanted to give version 10 more space than a release note. Coding agents helped me build it, and helped me shape this draft too. I'm excited about what the library has become, even if keeping up with it has been quite a ride."
 ---
 
 [![A maintainer grips luminous controls as giant AI coding hands expand an SJM apparatus into a growing software architecture amid a storm of SMTP envelopes](/assets/journal/articles/so-lets-discuss-simple-java-mail-10/sjm-singularity-10.0.0.jpg "The local singularity")](/assets/journal/articles/so-lets-discuss-simple-java-mail-10/sjm-singularity-10.0.0.jpg)
@@ -18,11 +14,13 @@ banner-body: "I wanted to give version 10 more space than a release note. Coding
 
 I'd spent almost twenty years putting structure into SJM. With coding agents, changes I'd have budgeted months for started taking days. Before long, I couldn't hold the whole codebase in my head anymore.
 
-That led to the rather uncomfortable question of whether it was <a href="/journal/is-it-still-my-library-im-not-ready-to-let-go.html">still my library</a>, but I'll leave the identity crisis over there for now. Given the chance to take SJM further, where did I actually want to go with it?
+That led to the rather uncomfortable question of whether it was <a href="/journal/is-it-still-my-library-im-not-ready-to-let-go.html">still my library</a>, but I'll leave the identity crisis over there for now.
+
+Given the chance to take SJM further, where did I actually want to go with it?
 
 ## A local singularity
 
-Every good idea for SJM used to come with a question. How many evenings and weekends would it take? I had more to spare in the [early years](/journal/the-early-days-of-simple-java-mail.html). Over the last six years, I got pretty good at talking myself out of changes I'd have loved to make.
+I had more spare time for SJM in the [early years](/journal/the-early-days-of-simple-java-mail.html). Over the last six years, as that got scarcer, some changes looked like more work than they were worth. A few I'd have loved to make still looked too daunting to get into.
 
 Once the agents could follow SJM's conventions and read the decisions behind them, I started looking at those ideas again.
 
@@ -32,7 +30,7 @@ I still read diffs at much the same speed, though. I spent two days reading the 
 
 ## Case in point: The `ConfigLoader` refactor I'd given up on
 
-If a builder needed the default or configured SMTP host, it could just ask a static class. Seemed handy enough [when I added `ConfigLoader` in 2016](https://github.com/bbottema/simple-java-mail/commit/e9985f6abed193210faf4b3508e818dca87c5fe2).
+A builder that needed an SMTP host could just ask `ConfigLoader`. Seemed handy enough [when I added it in 2016](https://github.com/bbottema/simple-java-mail/commit/e9985f6abed193210faf4b3508e818dca87c5fe2).
 
 It got awkward when two parts of the same application needed different defaults. My JUnit tests hit the same problem whenever they needed different settings. By then I'd spent enough time with enterprise Java and Spring that keeping configuration in a static class was starting to bother me.
 
@@ -56,7 +54,7 @@ I'd looked into passing configuration to the builders instead. Once I followed t
 
 ### A factory for each set of defaults
 
-Ten years later, I finally had coding agents to help with all that rewiring. Out went the damned global. Those `SimpleJavaMail` calls you see in the examples today came from [giving each factory its own immutable settings](/configuration.html#section-config-properties).
+Ten years after I added it, I finally had coding agents to help with all that rewiring. Out went the damned global. Those `SimpleJavaMail` calls you see in the examples today came from [giving each factory its own immutable settings](/configuration.html#section-config-properties).
 
 ```java code-compact
 SimpleJavaMail companyMail = SimpleJavaMail.fromDefaults();
@@ -108,7 +106,7 @@ Writing the [case studies](/case-studies.html) made me ask what I'd need SJM to 
 | How can I protect the message itself? | Version 10 adds [OpenPGP/MIME signing and encryption](/security.html#section-sending-openpgp) alongside the existing S/MIME and DKIM options. |
 | How much work can I give the Mailer? | [Async queue limits](/sending-and-execution.html#section-async-queue), [sending limits](/sending-and-execution.html#section-sending-limits) and [deadlines](/sending-and-execution.html#section-send-deadlines), alongside the existing connection pools. |
 | Can this server handle the message? | [Connection probes](/debugging.html#section-smtp-capabilities) and submission checks for requirements such as internationalized addresses, message size and [onward TLS](/security.html#section-requiretls). |
-| Can I cut the SMTP round trips? | [Envelope PIPELINING](#the-growth-reaches-upstream) groups `MAIL FROM` and `RCPT TO` commands before waiting for their replies. It works on compatible connections when enabled and advertised by the relay. |
+| Can I cut the SMTP round trips? | [Envelope PIPELINING](#the-pipelining-saga) groups `MAIL FROM` and `RCPT TO` commands before waiting for their replies. It works on compatible connections when enabled and advertised by the relay. |
 | Can another relay take over if the primary is down? | [Connection failover](/smtp-connection-failover.html) can select an approved backup before submission starts. Later sends can return to the primary when it recovers. |
 | What is this send doing right now? | [Live progress](/analyzing-send-results.html#section-live-progress) can show a wait for a connection, the current SMTP stage, bytes uploaded when available, or a pause before a retry. |
 | What happened to each recipient? | A [submission receipt](/analyzing-send-results.html#section-get-receipt) distinguishes acceptance, partial acceptance, rejection and uncertainty, with [per-recipient replies](/analyzing-send-results.html#section-recipient-details) when available. |
@@ -126,7 +124,7 @@ Writing the [case studies](/case-studies.html) made me ask what I'd need SJM to 
 
 I used to be able to explain SJM by showing someone how to build an email and call `sendMail`. Looking at what had made it into 10, I realised how much of it I'd built for the person who has to keep the mail running.
 
-*Enterprise-grade application-mail framework* is quite a mouthful for something called [Simple Java Mail](/journal/the-simple-in-simple-java-mail.html), but I think version 10 earns it.
+*Enterprise-grade application-mail framework* is quite a mouthful for something called Simple Java Mail, but I think version 10 earns it. I wrote about why the name still fits in [The Simple in Simple Java Mail](/journal/the-simple-in-simple-java-mail.html).
 
 ### Where SJM shouldn't grow
 
@@ -140,7 +138,7 @@ I had to draw that line for bounces, too. If the application wanted to flag an a
 
 Talking it through with Codex on 16 October, I realised that to a workflow, email is just another kind of message. [Camunda’s email connector](https://docs.camunda.io/docs/components/connectors/out-of-the-box-connectors/email-inbound/) and [Spring Integration’s mail adapters](https://docs.spring.io/spring-integration/reference/mail.html) already bring mail into those workflows. SJM could tell the workflow which address bounced. The application knew what that meant for the customer and what to do next.
 
-I gave the application a [structured delivery report](/delivery-reports.html#read-a-notification) it could match to a saved job. **I wanted to show people how to put those pieces together** in an example they could run. That’s how the [Strategic Patterns](/strategic-patterns.html) were born.
+I gave the application a [structured delivery report](/delivery-reports.html#read-a-notification) it could match to a saved job. **I wanted to show people how to put those pieces together** in an example they could run. **That’s how the [Strategic Patterns](/strategic-patterns.html) were born.**
 
 ## Why I changed my mind about send recovery
 
@@ -173,24 +171,47 @@ To apply the caller's failover policy, SJM had to tell connection failures apart
 
 ### The PIPELINING saga
 
-I also went upstream for an [SMTP PIPELINING request](https://github.com/bbottema/simple-java-mail/issues/308) I'd closed five years earlier. Jakarta Mail, the transport provider, controlled the SMTP commands, so I expected to [wait for support](https://github.com/bbottema/simple-java-mail/issues/308#issuecomment-805247897).
+Back in 2021, someone using SJM was [considering another mail client](https://github.com/bbottema/simple-java-mail/issues/308) because so much of their send time went into talking to the SMTP server. Say Eva emails Sam and copies Noor. Before the message even starts uploading, the client gives the relay one address, waits for a reply, gives it the next address, and waits again.
 
-With the power of AI in my hand, I [revisited it for 10.0.0](https://github.com/bbottema/simple-java-mail/issues/699), this time to make the change in Angus myself. Will they accept such a large patch from an outsider?
+<div class="journal-diagram-single-lane journal-smtp-round-trips" role="group" aria-label="SMTP addressing with and without PIPELINING" aria-description="Eva sends one email to Sam and Noor. Sending the three address commands one at a time takes three round trips. With PIPELINING the client sends all three together and checks three replies in one round trip.">
+
+```mermaid
+%% journal: compact
+%%{init: {"block": {"padding": 1}}}%%
+block-beta
+    columns 14
+    sequential["One at a time<br/>3 round trips"]:4 sender["→ From Eva<br/>← reply"]:4 sam["→ To Sam<br/>← reply"]:3 noor["→ To Noor<br/>← reply"]:3
+    pipelined["PIPELINING<br/>1 round trip"]:4 addresses["→ From Eva · To Sam · To Noor<br/>← three replies"]:10
+    classDef mode fill:transparent,stroke:transparent,font-weight:600
+    classDef single fill:transparent,stroke-opacity:0.45
+    class sequential,pipelined mode
+    class sender,sam,noor single
+```
+
+</div>
+
+With [PIPELINING](https://www.rfc-editor.org/rfc/rfc2920.html#section-3.1), Angus can send those addresses in a group and still check every reply. I tested it with a hundred recipients and a simulated delay in the relay's replies. The address exchange went from [**101 waits to four**](https://github.com/bbottema/simple-java-mail/blob/7e2bef655b5199ff6be0c4c4cbb871e5f58d56ff/docs/research/699-angus-pipelining-prototype-results.md#earlier-optional-latency-comparison-2026-10-14), and the median send time dropped from **about 1.6 seconds to 62 milliseconds**.
+
+I could see why they wanted it. SJM handed that whole conversation to the mail transport, though. When I closed the request, I [expected to wait for support](https://github.com/bbottema/simple-java-mail/issues/308#issuecomment-805247897).
+
+Five years later, with the power of AI in my hand, I [revisited it for 10.0.0](https://github.com/bbottema/simple-java-mail/issues/699). To change it this time, I'd have to go into Angus myself. Would they accept such a large patch from an outsider?
 
 I got a chance to test the waters. While locally testing Angus's CHUNKING support, I found a bug in the way it sent lines beginning with a dot. I sent in a [small BDAT fix](https://github.com/eclipse-ee4j/angus-mail/pull/210).
 
-Two quiet months later I [asked about the review](https://github.com/eclipse-ee4j/angus-mail/pull/210#issuecomment-6074912949). That got the cogs turning, because the fix went in that morning. Cogs still turning, I [brought up the idea of PIPELINING](https://github.com/eclipse-ee4j/angus-mail/issues/213). When my next patch went through in under two days, I felt ready to open the [larger pull request](https://github.com/eclipse-ee4j/angus-mail/pull/220). I'm proud to say that implementation is now part of the Angus transport SJM 10.0.0 uses.
+Two quiet months later I [asked about the review](https://github.com/eclipse-ee4j/angus-mail/pull/210#issuecomment-6074912949). The fix went in that morning. While I still had their attention, I thought I'd ask about one more little thing. [SMTP PIPELINING](https://github.com/eclipse-ee4j/angus-mail/issues/213).
+
+When my next patch went through in under two days, I felt ready to open the [larger pull request](https://github.com/eclipse-ee4j/angus-mail/pull/220). I'm proud to say that implementation is now part of the Angus transport SJM 10.0.0 uses.
 
 ### What landed in Angus
 
-- **Envelope PIPELINING.** Angus checks the replies to each group of envelope commands before uploading the message, with sequential sending as the fallback.
+- **Envelope PIPELINING.** The big one. Angus checks the replies to each group of envelope commands before uploading the message, with sequential sending as the fallback.
 - **CHUNKING.** Angus preserves leading dots in message lines sent with BDAT. [#210](https://github.com/eclipse-ee4j/angus-mail/pull/210)
 - **SMTP capabilities.** I stopped Angus from carrying capabilities over from an earlier conversation. [#218](https://github.com/eclipse-ee4j/angus-mail/pull/218)
 - **Proxies and TLS.** Separate socket factories let me combine a custom connection with custom TLS settings. [#228](https://github.com/eclipse-ee4j/angus-mail/pull/228)
 - **Failover.** A rejection from a custom hostname check has a distinct exception type, so SJM can apply the caller's failover policy. [#236](https://github.com/eclipse-ee4j/angus-mail/pull/236)
 - **Hostname verification.** Angus uses the hostname check Conscrypt supports. Its own verifier now normalises DNS names and checks IP addresses in certificates. [#242](https://github.com/eclipse-ee4j/angus-mail/pull/242)
 
-Anyone using that version of Angus gets the same improvements.
+_Anyone_ using that version of Angus gets the same improvements.
 
 ### Following a TLS check into Google Conscrypt
 
@@ -218,6 +239,8 @@ block-beta
 
 I [went back over the comparison](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-progress-report.md) and came away thinking version 10 could stand alongside the libraries that raised my expectations.
 
-I still want SJM to be an easy choice for somebody with one email to send. After version 10, I'd recommend it to that same person when the whole company is relying on them to keep the mail moving.
+Reading my old reply about PIPELINING feels a little strange now. I expected somebody working on the mail transport to make that change one day. It still takes me a moment to get used to the fact that somebody turned out to be me.
 
-<!-- TODO: Confirm the publication date and refresh the development snapshot, review status, evidence links and capability claims against the final 10.0.0 release. -->
+I still talk to people about what they're running into and make the call on what belongs in SJM. With agents to help me dig into a problem, I can take on work I'd once have set aside.
+
+I started with a library for somebody who needed to send an email. I still want to make that first email easy. With version 10, I finally have the library I'd want to hand that same person when the whole company is counting on them to keep the mail moving.
