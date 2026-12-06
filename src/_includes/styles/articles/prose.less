@@ -14,7 +14,12 @@
 .journal-prose h5,
 .journal-prose h6 { position: relative; scroll-margin-top: calc(@header-h + @space-lg); }
 .journal-prose h2 { margin: @space-2xl 0 @space-lg; font-size: clamp(2rem, 4vw, 3rem); }
-.journal-prose h3 { margin: @space-xl 0 @space-md; font-size: clamp(1.4rem, 2.4vw, 1.85rem); }
+.journal-prose h3 {
+  margin: @space-xl 0 @space-sm;
+  font-size: clamp(1.3rem, 1.8vw, 1.5rem);
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
 .journal-prose h4 { margin: @space-xl 0 @space-sm; font-size: 1.18rem; }
 
 .journal-heading-anchor {
@@ -111,6 +116,37 @@
   > figure::before {
     inset-inline: auto -0.31rem;
     border-width: 1px 1px 0 0;
+  }
+}
+.journal-prose .journal-issue-quote--date-gutter > figure {
+  > .journal-issue-quote-date {
+    margin-block-end: @space-2xs;
+    font: 400 0.5rem/1.45 @font-mono;
+    white-space: nowrap;
+
+    > a {
+      display: inline-block;
+      color: @steel;
+    }
+  }
+
+  @media (min-width: 601px) {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: @space-sm;
+
+    > .journal-issue-quote-date {
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      margin: 0;
+      padding-block-start: @space-2xs;
+      padding-inline-end: @space-sm;
+      border-inline-end: 1px solid @line;
+
+      time > span { display: block; }
+    }
+
+    > :is(blockquote, figcaption) { grid-column: 2; }
   }
 }
 .journal-prose .journal-commit {
