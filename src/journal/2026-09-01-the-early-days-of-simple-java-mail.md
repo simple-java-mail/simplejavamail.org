@@ -1,6 +1,6 @@
 ---
 title: "The Early Days of Simple Java Mail"
-description: "Vesijama’s first users sent a patch, renamed the JAR and waited thirteen months for a Maven release I’d said would take a couple of days. They shaped the early library almost as much as I did."
+description: "Vesijama’s first users sent a patch, renamed the JAR, gave it its fluent builder philosophy roots and waited thirteen months for a Maven release I’d said would take a couple of days. They shaped the early library almost as much as I did."
 date: "2026-09-01"
 category: "Project history"
 series:
@@ -9,9 +9,6 @@ series:
   total: 3
 typora-root-url: ..
 typora-copy-images-to: ../assets/journal/articles/the-early-days-of-simple-java-mail
-banner-type: info
-banner-header: "From the author"
-banner-body: "I used AI to help me find the original bug reports and commits and put this draft together. It was good to have the actual conversations in front of me again, even when I was the one getting things wrong."
 mermaid: true
 ---
 
@@ -294,13 +291,34 @@ I packaged the release jobs and commands as a [CircleCI Orb](https://github.com/
 
 </div>
 
+<figure class="journal-email journal-captioned">
+  <div class="journal-email-window">
+    <header class="journal-email-title">
+      <strong>Sent by CV Contact Form</strong>
+    </header>
+    <dl class="journal-email-headers">
+      <dt>From</dt><dd><strong>Jeffry Hesse</strong> <span>• j••••e@sonatype.com</span></dd>
+      <dt>To</dt><dd>benny@bennybottema.com</dd>
+      <dt>Received</dt><dd><time datetime="2019-11-26T19:29:41+01:00">Nov 26, 2019, 19:29</time></dd>
+    </dl>
+    <blockquote class="journal-email-body">
+      <p>Hi Benny!</p>
+      <p>Dan did some work to build on what you did with your orb (which we used quite a bit!), we dropped a blog post about the work Dan did here: <a href="https://web.archive.org/web/20191213044259/https://blog.sonatype.com/circleci-maven-release-orb" aria-label="Archived copy of Dan Rollo’s Sonatype post">https://blog.sonatype.com/circleci-maven-release-orb</a> . We made sure to thank you and hopefully credit you for providing the base for the work we did, Open Source rocks and you are awesome.</p>
+      <p>Cheers,<br>Jeffry</p>
+    </blockquote>
+  </div>
+  <figcaption>Jeffry Hesse’s email about <a href="https://web.archive.org/web/20191213044259/https://blog.sonatype.com/circleci-maven-release-orb">Dan Rollo’s Sonatype post</a>.</figcaption>
+</figure>
+
 How cool is that?!
 
 The CircleCI folks gave me a shout-out too and even sent me a T-shirt. Davin had only asked for [a dependency](/download.html#dependency).
 
-## Some things never change
+[![Front and back of the black CircleCI T-shirt, with the CircleCI emblem on the front and wordmark on the back.](/assets/journal/articles/the-early-days-of-simple-java-mail/circleci-t-shirt.jpg)](/assets/journal/articles/the-early-days-of-simple-java-mail/circleci-t-shirt.jpg)
 
-I can work through a bug report a lot faster now with AI. I still start with what the person was trying to do, and I still have to decide what the library should do about it.
+*A fun little memento from 2019 I keep around.*
+
+## I don’t always say yes
 
 When [someone asked for proxy support](/sources/google-code/vesijama/issue-3.html#comment-6), I said *not now*. I ended up [adding SOCKS support myself](https://github.com/bbottema/simple-java-mail/issues/38) years later, and now I’m [overhauling it again for 10.0.0](https://github.com/bbottema/simple-java-mail/issues/922). Copying sent mail into an IMAP folder got a [*no*](https://github.com/bbottema/simple-java-mail/issues/191#issuecomment-460758992). That was the application’s job.
 

@@ -1,0 +1,58 @@
+.journal-prose .journal-email {
+  @email-border: #D7DDE5;
+
+  width: 85%;
+  margin-inline: auto;
+
+  .journal-email-window {
+    zoom: 85%;
+    color-scheme: only light;
+    -webkit-user-select: none;
+    user-select: none;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    border: 1px solid @email-border;
+    border-radius: .5rem;
+    background: #FFFFFF;
+    color: #202124;
+    font-family: @font-sans;
+  }
+
+  .journal-email-title {
+    padding: @space-xs @space-md;
+    border-bottom: 1px solid @email-border;
+    background: #E8F0FE;
+  }
+
+  .journal-email-title strong { font-size: 1.12em; }
+
+  .journal-email-headers {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    gap: .2em @space-sm;
+    margin: 0;
+    padding: @space-sm @space-md;
+    border-bottom: 1px solid @email-border;
+    background: #F6F8FC;
+    font-size: .9em;
+    line-height: 1.5;
+  }
+
+  .journal-email-headers dt { color: #444746; font-weight: 600; }
+  .journal-email-headers dd { margin: 0; }
+
+  .journal-email-body {
+    margin: 0;
+    padding: @space-md;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    line-height: 1.5;
+  }
+
+  .journal-email-body > p { margin: 0; }
+  .journal-email-body > p + p { margin-top: @space-sm; }
+  .journal-email-body a { color: #1967D2; }
+  .journal-email-body a:hover { color: #174EA6; }
+  .journal-email-body a:focus-visible { outline-color: #1967D2; }
+}
