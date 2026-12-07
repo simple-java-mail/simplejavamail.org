@@ -344,6 +344,8 @@ test("Journal paste targets keep assets with their article rather than in shared
     ["2026-09-03-the-library-i-keep-coming-back-to.md", "the-library-i-keep-coming-back-to"],
     ["2026-09-08-set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail.md", "set-phasers-to-synchronize-concurrency-lessons-from-simple-java-mail"],
     ["2026-09-09-so-lets-discuss-simple-java-mail-10.md", "so-lets-discuss-simple-java-mail-10"],
+    ["2026-10-06-the-simple-in-simple-java-mail.md", "the-simple-in-simple-java-mail"],
+    ["2026-10-10-is-it-still-my-library-im-not-ready-to-let-go.md", "is-it-still-my-library-im-not-ready-to-let-go"],
   ];
   for (const [filename, slug] of articles) {
     const article = readFileSync(new URL(`../src/journal/${filename}`, import.meta.url), "utf8");
