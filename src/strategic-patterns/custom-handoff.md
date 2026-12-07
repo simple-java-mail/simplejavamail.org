@@ -19,7 +19,7 @@ You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.
 
 Run these commands from that directory:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/custom-handoff/compose.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/custom-handoff/compose.yaml run --rm scenario
 ```
@@ -72,7 +72,7 @@ The receipt records `UNKNOWN` for SMTP acceptance. The demo rejects requests for
 
 The HTTPS scenario checks protection, hidden-envelope recipients, duplicate input, rejected packages, and a package stored before confirmation was lost.
 
-```json
+```json code-small
 {"pattern":"custom-handoff","mode":"https","smtpServer":false,"preparedProtectionVerified":true,"duplicateSuppressed":true,"smtpAcceptance":"UNKNOWN"}
 ```
 
@@ -81,7 +81,7 @@ The HTTPS scenario checks protection, hidden-envelope recipients, duplicate inpu
 
 Stop the HTTPS stack first. Then use both Compose files to start RabbitMQ and run the scenario. Check the broker confirmation and the consumer’s result separately.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/custom-handoff/compose.yaml down --volumes --remove-orphans
 docker compose -f tools/integration-patterns/custom-handoff/compose.yaml -f tools/integration-patterns/custom-handoff/rabbitmq.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/custom-handoff/compose.yaml -f tools/integration-patterns/custom-handoff/rabbitmq.yaml run --rm scenario
@@ -101,6 +101,6 @@ This removes the demo's containers and data. Leave out `--volumes` if you'd like
 
 If you used RabbitMQ, include its file on cleanup:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/custom-handoff/compose.yaml -f tools/integration-patterns/custom-handoff/rabbitmq.yaml down --volumes --remove-orphans
 ```

@@ -20,7 +20,7 @@ Download and extract the [complete Simple Java Mail sources](https://github.com/
 
 You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.24.4 or newer. Set aside several GB of disk space and at least 4 GB of Docker memory, with more room for brokers and workflow engines. Docker runs the JDK, Maven and the services for each demo. The local examples use synthetic data and run without a real mail account.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/protected-partners/compose.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/protected-partners/compose.yaml run --rm scenario
 ```
@@ -86,13 +86,13 @@ Configure protection for the outgoing message. A child’s retained file contain
 
 Run only the receiving cases without another SMTP submission:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/protected-partners/compose.yaml run --rm scenario protection
 ```
 
 [`PartnerDocumentFixtures`](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/protected-partners/src/main/java/org/simplejavamail/examples/patterns/PartnerDocumentFixtures.java) creates actual MIME/S/MIME input for an acceptable document, a valid unapproved signer, unavailable verification, unavailable decryption, differing signature outcomes and content outside the required coverage. The application holds the uncertain or unmet decisions while preserving their originals.
 
-```json
+```json code-small
 {"scenario":"mixed","document":{"action":"HELD","outcome":"NOT_SATISFIED","baseOutcome":"SATISFIED","reasons":["STRICT_SIGNATURE_INVALID"],"signature":"MIXED","encryption":"DECRYPTED","originalPreserved":true,"processedBytes":0}}
 ```
 
@@ -116,7 +116,7 @@ The build generates two synthetic identities valid for thirty days with document
 
 [Download the example sources](/assets/guides/integration-patterns/strategic-patterns.zip) into the matching source checkout. The [source and usage notes](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns/protected-partners) explain the scenarios; the [shared workbench README](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns) covers resources, licensing and supported architectures. No paid service or cloud account is needed. Resource figures are starting points, and the pinned images do not establish interoperability on every CPU architecture.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/protected-partners/compose.yaml down --volumes --remove-orphans
 ```
 

@@ -26,7 +26,7 @@ You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.
 
 Run these commands from that directory:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/polar-meridian/compose.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/polar-meridian/compose.yaml run --rm scenario
 ```
@@ -98,7 +98,7 @@ When a dispatcher claims a job, it stores a token that identifies the claim. If 
 
 Add the optional Collector file to startup, scenario and cleanup:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/polar-meridian/compose.yaml -f tools/integration-patterns/polar-meridian/observability.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/polar-meridian/compose.yaml -f tools/integration-patterns/polar-meridian/observability.yaml run --rm scenario
 ```
@@ -109,12 +109,12 @@ You can read Collector traces with `logs collector` and view metrics at `http://
 
 [Download the examples](/assets/guides/integration-patterns/strategic-patterns.zip). See the [source README](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns/polar-meridian) and [workbench notes](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns) for resource and verification limits.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/polar-meridian/compose.yaml down --volumes --remove-orphans
 ```
 
 Include the observability file when cleaning that variation. Remove only this project's data, never unrelated Docker resources.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/polar-meridian/compose.yaml -f tools/integration-patterns/polar-meridian/observability.yaml down --volumes --remove-orphans
 ```

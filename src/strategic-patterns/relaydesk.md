@@ -31,7 +31,7 @@ docker compose -f tools/integration-patterns/relaydesk/compose.yaml run --rm sce
 
 The jobs endpoint at `http://localhost:8787/jobs` needs a demo token to show a customer's records. Use the HTTP client inside the application container to ask for customer A's jobs:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/relaydesk/compose.yaml exec app curl --silent -H "X-Demo-Tenant-Token: tenant-a-local" http://localhost:8080/jobs
 ```
 
@@ -95,7 +95,7 @@ Look for `failedReplacementPausedOnlyItsTenant` in the scenario output. After a 
 
 [Download the examples](/assets/guides/integration-patterns/strategic-patterns.zip). The [source README](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns/relaydesk) lists the endpoints and explains how customer access is checked. The [workbench notes](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns) cover resource requirements, container images, licensing and what has been tested.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/relaydesk/compose.yaml down --volumes --remove-orphans
 ```
 

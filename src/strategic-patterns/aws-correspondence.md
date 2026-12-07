@@ -21,7 +21,7 @@ You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.
 
 Run these commands from that directory:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/aws-correspondence/compose.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/aws-correspondence/compose.yaml run --rm scenario
 ```
@@ -70,7 +70,7 @@ The local scenario repeats input, compares protected archive hashes and supplies
 
 On AWS, the mailbox simulator can accept a submission and report a bounce later. The scenario keeps both outcomes on the job and checks the archive hash.
 
-```json
+```json code-small
 {"case":"bounce","smtp":"ACCEPTED","feedback":["Bounce","Send"],"archiveHashMatches":true}
 ```
 
@@ -100,7 +100,7 @@ The run creates a task security group with no inbound access, an ECR repository,
 
 [Download the sources and cloud scripts](/assets/guides/integration-patterns/strategic-patterns.zip). The [AWS source README](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns/aws-correspondence) has the full commands, prerequisites and checks that keep changes specific to your deployment.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/aws-correspondence/compose.yaml down --volumes --remove-orphans
 ```
 

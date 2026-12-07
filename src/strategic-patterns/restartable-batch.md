@@ -20,7 +20,7 @@ You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.
 
 Run these commands from that directory:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/restartable-batch/compose.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/restartable-batch/compose.yaml run --rm scenario restart
 ```
@@ -53,7 +53,7 @@ The [submission-receipt walkthrough](/analyzing-send-results.html) and [Reading 
 
 The demo tries a normal send, a send accepted for only some recipients, and a send whose final reply goes missing. It also submits the same request twice and supplies a delayed delivery notification. Take a look at the job records and the test server's captured messages to see how each case turned out.
 
-```json
+```json code-small
 {"scenario":"unknown","state":"HELD","submission":"UNKNOWN","smtpSubmissions":1,"duplicateSuppressed":true}
 ```
 
@@ -61,7 +61,7 @@ The demo tries a normal send, a send accepted for only some recipients, and a se
 
 The `restart` scenario stops after two committed submissions, then restarts the same job. It checks for five submissions in total, rather than seven from sending the first two again. If a process restart leaves a job in `SENDING` with no clear result, the application puts it on hold for review.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/restartable-batch/compose.yaml run --rm scenario restart
 ```
 
@@ -81,7 +81,7 @@ docker compose -f tools/integration-patterns/restartable-batch/compose.yaml run 
 
 The memory and disk requirements above are a starting point; brokers and workflow engines may need more. The examples pin their container images, but haven't been tested on every CPU architecture. You don't need a paid service or cloud account to run them locally. Check each framework's licensing before using it in production.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/restartable-batch/compose.yaml down --volumes --remove-orphans
 ```
 

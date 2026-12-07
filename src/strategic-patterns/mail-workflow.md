@@ -18,7 +18,7 @@ You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.
 
 Run these commands from that directory:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/mail-workflow/compose.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/mail-workflow/compose.yaml run --rm scenario
 ```
@@ -47,7 +47,7 @@ The [submission-receipt walkthrough](/analyzing-send-results.html) and [Reading 
 
 Want to try the other option? Stop the first stack, then use both Compose files when starting, testing and cleaning up:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/mail-workflow/compose.yaml -f tools/integration-patterns/mail-workflow/camunda.yaml up --build -d --wait
 docker compose -f tools/integration-patterns/mail-workflow/compose.yaml -f tools/integration-patterns/mail-workflow/camunda.yaml run --rm scenario
 ```
@@ -60,7 +60,7 @@ docker compose -f tools/integration-patterns/mail-workflow/compose.yaml -f tools
 
 The demo tries a normal send, a send accepted for only some recipients, and a send whose final reply goes missing. It also submits the same request twice and supplies a delayed delivery notification. Take a look at the job records and the test server's captured messages to see how each case turned out.
 
-```json
+```json code-small
 {"scenario":"unknown","state":"HELD","submission":"UNKNOWN","smtpSubmissions":1,"duplicateSuppressed":true}
 ```
 
@@ -88,7 +88,7 @@ Before adapting the example, decide which reports to trust, which duplicates and
 
 The memory and disk requirements above are a starting point; brokers and workflow engines may need more. The examples pin their container images, but haven't been tested on every CPU architecture. You don't need a paid service or cloud account to run them locally. Check each framework's licensing before using it in production.
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/mail-workflow/compose.yaml down --volumes --remove-orphans
 ```
 
@@ -96,6 +96,6 @@ docker compose -f tools/integration-patterns/mail-workflow/compose.yaml down --v
 
 For Camunda, keep both files on cleanup:
 
-```text
+```text code-small
 docker compose -f tools/integration-patterns/mail-workflow/compose.yaml -f tools/integration-patterns/mail-workflow/camunda.yaml down --volumes --remove-orphans
 ```
