@@ -41,11 +41,12 @@ layout: "layouts/marketing.hbs"
       </nav>
       {{> components/pattern-stack stack=stack stackLinks=true}}
     </header>
-    {{> components/journal-banner
+    {{#> components/journal-banner
       banner-type="info"
       banner-header="From the author"
-      banner-body="I developed and fleshed out these strategic patterns with the help of AI. They're bonus content, and I hope you find them useful. If one misses the mark, please let me know. Enjoy!"
-    }}
+    ~}}
+      When I worked out <a href="/journal/so-lets-discuss-simple-java-mail-10.html#where-sjm-shouldn-t-grow">where Simple Java Mail’s job should end</a>, I wanted to show how an application can use a send result or delivery report to keep track of a job and decide what happens next. I built these examples with help from AI so you can run the applications and see it happen for yourself.
+    {{~/components/journal-banner}}
     {{{content}}}
     {{#with (demonstratedReferences demoSlug)}}
       <section class="pattern-reference-links" aria-labelledby="pattern-reference-title">
