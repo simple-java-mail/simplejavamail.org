@@ -1,0 +1,114 @@
+{
+  "observed_utc_date": "2026-12-06",
+  "scope": "One source IP per Postfix smtpd service on this private bridge. One TLS-authenticated envelope recipient.",
+  "workload_eml_bytes": {
+    "small": 2384,
+    "large": 271870
+  },
+  "observed_limits": {
+    "simultaneously_held_sessions": 2,
+    "first_refused_session": 3,
+    "successful_new_sessions_before_refusal": 6,
+    "configured_accounting_window_s": 60,
+    "reconnect_after_last_refusal_s": 65.195,
+    "reconnect_code": 220
+  },
+  "combined_policy": {
+    "end_of_data_delay_s": 1,
+    "max_sessions_per_source": 2,
+    "max_opens_per_source_per_60s": 6,
+    "reporting_criterion": {
+      "accepted_fraction": 1.0,
+      "successful_p95_ms_at_most": 1500
+    },
+    "candidates": [
+      {
+        "setting": "conservative",
+        "max_pool_size": 1,
+        "async_workers": 1,
+        "open_connections_used": 1,
+        "accepted": 18,
+        "submitted": 18,
+        "accepted_per_s": 0.985,
+        "success_p95_ms": 1016.623,
+        "meets_reporting_criterion": true
+      },
+      {
+        "setting": "higher tested",
+        "max_pool_size": 2,
+        "async_workers": 2,
+        "open_connections_used": 2,
+        "accepted": 18,
+        "submitted": 18,
+        "accepted_per_s": 1.966,
+        "success_p95_ms": 1023.266,
+        "meets_reporting_criterion": true
+      }
+    ]
+  },
+  "unpaced_on_fast_listener": [
+    {
+      "mode": "payload",
+      "width": 2,
+      "size": "large",
+      "pace": 0,
+      "blocks": 3,
+      "submitted": 96,
+      "accepted": 96,
+      "failed": 0,
+      "elapsed_s": 1.219,
+      "accepted_per_s": 78.782,
+      "accepted_MiB_per_s": 20.426,
+      "success_p50_ms": 24.681,
+      "success_p95_ms": 32.439,
+      "failed_p95_ms": null,
+      "scheduling_p95_ms": 0.2,
+      "acquisition_p95_ms": 0.492,
+      "submission_p95_ms": 30.237,
+      "accepted_sessions": 2
+    },
+    {
+      "mode": "payload",
+      "width": 2,
+      "size": "small",
+      "pace": 0,
+      "blocks": 3,
+      "submitted": 96,
+      "accepted": 96,
+      "failed": 0,
+      "elapsed_s": 0.828,
+      "accepted_per_s": 115.99,
+      "accepted_MiB_per_s": 0.264,
+      "success_p50_ms": 16.282,
+      "success_p95_ms": 22.592,
+      "failed_p95_ms": null,
+      "scheduling_p95_ms": 0.288,
+      "acquisition_p95_ms": 0.579,
+      "submission_p95_ms": 19.755,
+      "accepted_sessions": 2
+    }
+  ],
+  "onward_tls": {
+    "first_hop_issued_and_accepted_both": true,
+    "enabled_sink_observed_mail_from_requiretls": true,
+    "disabled_sink_produced_dsn": "5.7.30",
+    "ordinary_control_delivered_over_verified_tls": true
+  },
+  "coverage_limits": [
+    "Hourly quota",
+    "global or multi-account limits",
+    "physical link capacity",
+    "long-duration stability",
+    "external providers and arbitrary onward routes"
+  ],
+  "raw_sources": [
+    "probe-and-rehearsal.txt",
+    "connections.json",
+    "sends.tsv.gz",
+    "blocks.tsv",
+    "onward-tls.txt",
+    "relay.log.gz",
+    "sink.log.gz",
+    "mailboxes.tsv.gz"
+  ]
+}

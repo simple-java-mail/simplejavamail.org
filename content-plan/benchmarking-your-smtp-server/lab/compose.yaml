@@ -1,0 +1,32 @@
+services:
+  relay:
+    image: sjm-journal-postfix:3.11.8
+    hostname: relay.bench.test
+    command: [python3, /lab/postfix_node.py, relay]
+    volumes:
+      - .:/lab:ro
+      - ${SJM_PROFILE_RUNTIME:?}/certs:/certs:ro
+    networks:
+      mail:
+        aliases: [relay.bench.test]
+  sink:
+    image: sjm-journal-postfix:3.11.8
+    hostname: sink.bench.test
+    command: [python3, /lab/postfix_node.py, sink]
+    volumes:
+      - .:/lab:ro
+      - ${SJM_PROFILE_RUNTIME:?}/certs:/certs:ro
+    networks:
+      mail:
+        aliases: [sink.bench.test]
+  sender:
+    image: eclipse-temurin@sha256:d5ba8a33c5ed157816c148ec3010926438430d197cd435324c9ef17fd86df75f
+    command: [sleep, infinity]
+    volumes:
+      - ${SJM_PROFILE_RUNTIME:?}/java:/bench:ro
+      - ${SJM_PROFILE_RUNTIME:?}/certs/trust.p12:/trust.p12:ro
+      - ${SJM_PROFILE_RUNTIME:?}/out:/out
+    networks: [mail]
+networks:
+  mail:
+    internal: true

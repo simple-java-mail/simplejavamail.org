@@ -1,0 +1,5 @@
+# Preserve captured evidence byte for byte in the downloadable archive.
+evidence/** -text
+
+# Keep the lab sources runnable and reproducible across checkouts.
+lab/** text=auto eol=lf

@@ -1,0 +1,26 @@
+SMTP connection probe: SUCCESS
+Endpoint: relay.bench.test:2525 (smtp)
+Greeting: 220 relay.bench.test ESMTP Postfix (Debian)
+Before TLS: {8BITMIME=[], CHUNKING=[], DSN=[], ENHANCEDSTATUSCODES=[], ETRN=[], PIPELINING=[], SIZE=[2097152], SMTPUTF8=[], STARTTLS=[], VRFY=[]}
+STARTTLS: completed
+After TLS: {8BITMIME=[], AUTH=[PLAIN LOGIN], CHUNKING=[], DSN=[], ENHANCEDSTATUSCODES=[], ETRN=[], PIPELINING=[], REQUIRETLS=[], SIZE=[2097152], SMTPUTF8=[], VRFY=[]}
+TLS active during setup: true
+TLS details: TLSv1.3, cipher=TLS_AES_256_GCM_SHA384, peer=[CN=relay.bench.test, relay.bench.test], configured identity check=true, custom hostname verifier=not observed
+Authentication: succeeded (LOGIN)
+Elapsed: 325ms
+
+small workload
+full=true
+envelopeFrom=bench@relay.bench.test
+envelopeRecipients=[bench@sink.bench.test]
+messageId=<m0000000000@bench.test>
+encodedBytes=2384
+sha256=2394dfd03cda82fd89bcd2daad3acf1e7d7c0fd0cc4c37867af412c27bf6a171
+
+large workload
+full=true
+envelopeFrom=bench@relay.bench.test
+envelopeRecipients=[bench@sink.bench.test]
+messageId=<m0000000000@bench.test>
+encodedBytes=271870
+sha256=1c5d3e09bea7818e218e276499a02ded0f978822f8dd795af460b6f9f96017c5

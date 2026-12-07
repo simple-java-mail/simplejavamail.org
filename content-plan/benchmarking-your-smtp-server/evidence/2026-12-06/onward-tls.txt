@@ -1,0 +1,23 @@
+tls-on
+SJM <m0701000001@bench.test>  status=ACCEPTED  code=250  requiretls_issued=true
+250 2.0.0 Ok: queued as BD2F1E250
+2026-12-06T13:15:09.840483831Z Dec 06 13:15:09 relay bench/relay/smtp[174]: BD2F1E250: to=<bench@sink.bench.test>, relay=sink.bench.test[172.19.0.4]:2525, delay=0.07, delays=0.02/0.01/0.03/0.02, tls=secure/requiretls, dsn=2.0.0, status=sent (250 2.0.0 Ok: queued as CB465E286)
+2026-12-06T13:15:09.854457213Z Dec 06 13:15:09 sink bench/sink/local[198]: CB465E286: to=<bench@sink.bench.test>, relay=local, delay=0.03, delays=0.01/0.01/0/0.01, dsn=2.0.0, status=sent (delivered to maildir)
+2026-12-06T13:15:09.822945890Z Dec 06 13:15:09 sink bench/sink/smtpd[192]: < unknown[172.19.0.3]: MAIL FROM:<bench@relay.bench.test> SIZE=2587 ENVID=f84d149d-c8dd-48f4-9ef3-405b54f7c240 REQUIRETLS
+
+tls-off
+SJM <m0801000001@bench.test>  status=ACCEPTED  code=250  requiretls_issued=true
+250 2.0.0 Ok: queued as 601A2E286
+2026-12-06T13:15:28.444585563Z Dec 06 13:15:28 relay bench/relay/smtp[174]: 601A2E286: to=<bench@sink.bench.test>, relay=sink.bench.test[172.19.0.4]:2525, delay=0.04, delays=0.01/0/0.03/0, tls=secure/!requiretls:none, dsn=5.7.30, status=bounced (Sender requested REQUIRETLS, but no server was found that supports REQUIRETLS. The last attempted server was sink.bench.test[172.19.0.4])
+2026-12-06T13:15:28.445405107Z Dec 06 13:15:28 relay bench/relay/bounce[175]: 601A2E286: sender non-delivery notification: 6CA3A3791
+
+ordinary-control
+SJM <m0901000001@bench.test>  status=ACCEPTED  code=250  requiretls_issued=false
+250 2.0.0 Ok: queued as A0E7DE29A
+2026-12-06T13:15:30.689748623Z Dec 06 13:15:30 relay bench/relay/smtp[174]: A0E7DE29A: to=<bench@sink.bench.test>, relay=sink.bench.test[172.19.0.4]:2525, delay=0.03, delays=0.01/0/0/0.02, tls=secure, dsn=2.0.0, status=sent (250 2.0.0 Ok: queued as A66EEE29B)
+2026-12-06T13:15:30.701575418Z Dec 06 13:15:30 sink bench/sink/local[229]: A66EEE29B: to=<bench@sink.bench.test>, relay=local, delay=0.02, delays=0.01/0/0/0.01, dsn=2.0.0, status=sent (delivered to maildir)
+2026-12-06T13:15:30.671951723Z Dec 06 13:15:30 sink bench/sink/smtpd[223]: < unknown[172.19.0.3]: MAIL FROM:<bench@relay.bench.test> SIZE=2563 ENVID=b402103c-eba4-45d0-b7d5-deed1751e9f2
+
+first-hop-off
+SJM <m1001000001@bench.test>  status=REJECTED  code=  requiretls_issued=false
+MailSubmissionException: Failed to submit email [ID: '<m1001000001@bench.test>'], submission status: REJECTED -> MailTransportCompatibilityException: This email requires REQUIRETLS, but the SMTP server does not advertise usable REQUIRETLS support after TLS negotiation. Use a server that supports RFC 8689, or clear the requirement for this email. No message was submitted.

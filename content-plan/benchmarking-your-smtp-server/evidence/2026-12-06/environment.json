@@ -1,0 +1,90 @@
+{
+  "sjm_revision": "069290cb9c69b74f426d229072ac01ed2b850261",
+  "roles": {
+    "relay": {
+      "messages": 1,
+      "postfix": "3.11.8"
+    },
+    "sink": {
+      "messages": 1549,
+      "postfix": "3.11.8"
+    }
+  },
+  "network": "internal Docker bridge; no published ports",
+  "docker": {
+    "Platform": {
+      "Name": "Docker Desktop 4.93.0 (240920)"
+    },
+    "Version": "29.8.1",
+    "ApiVersion": "1.56",
+    "MinAPIVersion": "1.40",
+    "Os": "linux",
+    "Arch": "amd64",
+    "Components": [
+      {
+        "Name": "Engine",
+        "Version": "29.8.1",
+        "Details": {
+          "ApiVersion": "1.56",
+          "Arch": "amd64",
+          "BuildTime": "Tue Sep 15 16:25:38 2026",
+          "Experimental": "false",
+          "GitCommit": "464cd50",
+          "GoVersion": "go1.26.8",
+          "KernelVersion": "6.18.40.1-microsoft-standard-WSL2",
+          "MinAPIVersion": "1.40",
+          "Module": "github.com/moby/moby/v2",
+          "ModuleVersion": "v2.0.0+unknown",
+          "Os": "linux"
+        }
+      },
+      {
+        "Name": "containerd",
+        "Version": "v2.3.5",
+        "Details": {
+          "GitCommit": "1294c24a7da8e5a793ed378161673abe94118892"
+        }
+      },
+      {
+        "Name": "runc",
+        "Version": "1.5.1",
+        "Details": {
+          "GitCommit": "v1.5.1-0-g8f2685a4"
+        }
+      },
+      {
+        "Name": "docker-init",
+        "Version": "0.19.0",
+        "Details": {
+          "GitCommit": "de40ad0"
+        }
+      }
+    ],
+    "GitCommit": "464cd50",
+    "GoVersion": "go1.26.8",
+    "KernelVersion": "6.18.40.1-microsoft-standard-WSL2",
+    "BuildTime": "2026-09-15T16:25:38.000000000+00:00"
+  },
+  "engine_resources": "linux/x86_64 16 CPUs 16670879744 bytes",
+  "images": {
+    "relay": {
+      "id": "sha256:25f0bf54dcf7ff8ce3bbc2afcadfc143c53172a60f4e5b2e627a65f0d6757d48",
+      "digests": [
+        "sjm-journal-postfix@sha256:25f0bf54dcf7ff8ce3bbc2afcadfc143c53172a60f4e5b2e627a65f0d6757d48"
+      ]
+    },
+    "sink": {
+      "id": "sha256:25f0bf54dcf7ff8ce3bbc2afcadfc143c53172a60f4e5b2e627a65f0d6757d48",
+      "digests": [
+        "sjm-journal-postfix@sha256:25f0bf54dcf7ff8ce3bbc2afcadfc143c53172a60f4e5b2e627a65f0d6757d48"
+      ]
+    },
+    "sender": {
+      "id": "sha256:d5ba8a33c5ed157816c148ec3010926438430d197cd435324c9ef17fd86df75f",
+      "digests": [
+        "eclipse-temurin@sha256:d5ba8a33c5ed157816c148ec3010926438430d197cd435324c9ef17fd86df75f"
+      ]
+    }
+  },
+  "java": "openjdk 17.0.21.1 2026-11-17\nOpenJDK Runtime Environment Temurin-17.0.21.1+2 (build 17.0.21.1+2)\nOpenJDK 64-Bit Server VM Temurin-17.0.21.1+2 (build 17.0.21.1+2, mixed mode, sharing)"
+}

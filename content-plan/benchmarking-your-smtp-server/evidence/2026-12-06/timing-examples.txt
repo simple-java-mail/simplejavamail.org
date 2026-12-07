@@ -1,0 +1,42 @@
+client-cap, width 8, observed nearest-rank p95 for success=true (40 samples)
+message_id=<m0508000090@bench.test>
+observation_id=01daab1d-2000-4522-a0fc-018948d42534
+requested_utc=2026-12-06T13:18:37.171177758Z
+elapsed_ms=4343.433
+scheduling_ms=3284.117
+acquisition_ms=47.686
+submission_ms=1008.976
+receipt=ACCEPTED
+smtp_reply=250 2.0.0 Ok: queued as 7B7F9FD86 
+failure=
+2026-12-06T13:18:41.506733678Z Dec 06 13:18:41 relay bench/relay/cleanup[205]: 7B7F9FD86: message-id=<m0508000090@bench.test>
+
+relay-cap, width 8, observed nearest-rank p95 for success=false (30 samples)
+message_id=<m0608000059@bench.test>
+observation_id=b93c0c51-f3fe-4840-bf99-f0950f80fab5
+requested_utc=2026-12-06T13:19:08.832632066Z
+elapsed_ms=2.653
+scheduling_ms=0.103
+acquisition_ms=2.252
+submission_ms=
+receipt=
+smtp_reply=
+failure=ConnectionSetupFailure: Couldn't obtain a usable SMTP connection; no message was submitted to this destination. -> SmtpServiceUnavailableException: The SMTP server returned 421 while opening the connection; its service is temporarily unavailable.
+
+relay-cap, width 8, observed nearest-rank p95 for success=true (10 samples)
+message_id=<m0608000075@bench.test>
+observation_id=1d7e8835-8d0a-41e9-8598-32d954fd785f
+requested_utc=2026-12-06T13:19:11.549729291Z
+elapsed_ms=1112.627
+scheduling_ms=0.078
+acquisition_ms=98.618
+submission_ms=1010.602
+receipt=ACCEPTED
+smtp_reply=250 2.0.0 Ok: queued as 9F4FAFDAE 
+failure=
+2026-12-06T13:19:12.653423543Z Dec 06 13:19:12 relay bench/relay/cleanup[205]: 9F4FAFDAE: message-id=<m0608000075@bench.test>
+
+Relay evidence (verbatim examples by listener)
+2026-12-06T13:20:58.339069273Z Dec 06 13:20:58 relay bench/relay/smtpd[286]: warning: Connection concurrency limit exceeded: 3 from unknown[172.19.0.4] for service 2526
+2026-12-06T13:18:58.728008400Z Dec 06 13:18:58 relay bench/relay/smtpd[221]: warning: Connection concurrency limit exceeded: 3 from unknown[172.19.0.2] for service 2529
+2026-12-06T13:21:12.012704499Z Dec 06 13:21:12 relay bench/relay/smtpd[287]: warning: Connection rate limit exceeded: 7 from unknown[172.19.0.4] for service 2527
