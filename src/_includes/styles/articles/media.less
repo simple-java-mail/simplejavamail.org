@@ -2,18 +2,8 @@
 .journal-prose hr + :is(h2, h3, h4, h5, h6) { margin-top: @space-md; }
 .journal-prose img { width: auto; height: auto; margin: @space-xl auto; border: 1px solid @line; }
 .journal-prose img.journal-paragraph-image { padding: 0; border: 0; }
-.journal-prose figure { margin: @space-xl 0; }
-.journal-prose figure img { margin: 0; }
-.journal-prose figcaption { margin-top: @space-sm; color: @steel; font-family: @font-mono; font-size: 0.68rem; line-height: 1.5; }
-.journal-prose pre.code-compact,
-.journal-prose .journal-captioned:has(> pre.code-compact) { margin-block: 1.35rem; }
-.journal-prose .journal-captioned > :is(pre, table) { margin: 0; }
-.journal-prose .journal-captioned > img,
-.journal-prose .journal-captioned > :where(a) > img { margin: 0 auto; }
-.journal-prose .journal-captioned > a:has(> img) { display: block; }
 .journal-prose [data-image-lightbox] { display: block; cursor: zoom-in; }
 .journal-prose [data-image-lightbox]:focus-visible { outline: 2px solid @teal-deep; outline-offset: 4px; }
-.journal-prose .journal-captioned > figcaption { margin-top: @space-xs; text-align: center; }
 .journal-image-overlay { position: relative; }
 .journal-prose .journal-image-overlay > img { display: block; width: 100%; margin: 0; }
 .journal-prose .journal-image-overlay > img.journal-image-overlay-mark { position: absolute; pointer-events: none; }

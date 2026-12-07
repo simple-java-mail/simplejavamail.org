@@ -169,3 +169,14 @@
 }
 .site-theme-dark .journal-prose .journal-commit > p:nth-child(2) { color: @white; }
 .journal-prose pre { margin: @space-xl 0; }
+
+.journal-prose figure { margin: @space-xl 0; }
+.journal-prose figure img { margin: 0; }
+.journal-prose figcaption { margin-top: @space-sm; color: @steel; font-family: @font-mono; font-size: 0.68rem; line-height: 1.5; }
+.journal-prose pre.code-compact,
+.journal-prose .journal-captioned:has(> pre.code-compact) { margin-block: 1.35rem; }
+.journal-prose .journal-captioned > :is(pre, table) { margin: 0; }
+.journal-prose .journal-captioned > img,
+.journal-prose .journal-captioned > :where(a) > img { margin: 0 auto; }
+.journal-prose .journal-captioned > a:has(> img) { display: block; }
+.journal-prose .journal-captioned > figcaption { margin-top: @space-xs; text-align: center; }

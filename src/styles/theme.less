@@ -22,6 +22,34 @@ html { color-scheme: light; }
 .site-theme-dark .theme-toggle .theme-icon-sun { display: block; }
 .site-theme-dark .theme-toggle .theme-icon-moon { display: none; }
 
+// Dark code also belongs to the themed articles when the site uses light mode.
+.site-theme-dark,
+.journal-theme-cyberpunk,
+.journal-theme-lovecraftian,
+.journal-article-lovecraftian {
+  --code-surface: #0E131B;
+  --code-frame: @ink-deep;
+  --code-ink: #E7EFF0;
+  --code-line: @line-dark;
+  --code-label: #A9B6BA;
+  --code-panel: var(--strong-surface, @dark-strong-surface);
+  --code-panel-ink: #C5DDDF;
+  --code-active-ink: @white;
+  --code-copy-line: #4D5D66;
+  --code-copy-surface: var(--surface, @dark-surface);
+  --code-copy-ink: var(--ink, @dark-ink);
+  --code-tab-hover: lighten(@ink-deep, 6%);
+  --code-action-ink: #83D4C9;
+  --syntax-comment: #83939B;
+  --syntax-punctuation: #BFCBCD;
+  --syntax-literal: #F0B765;
+  --syntax-string: #83D4C9;
+  --syntax-operator: #D3DEE0;
+  --syntax-keyword: #83B8E8;
+  --syntax-function: #E9D48C;
+  --syntax-modifier: #E6A4A4;
+}
+
 // Shared palette. Components retain their existing layout and typography.
 .site-theme-dark,
 .journal-theme-cyberpunk {
@@ -60,8 +88,7 @@ html { color-scheme: light; }
   .button-light { border-color: @line; }
   .legacy-doc-content :is(input, select) { color: @ink; }
 
-  pre:not(.mermaid) { background: #0E131B; }
-  .copy-code { background: @surface; color: @ink; opacity: 0.65; }
+  .copy-code { opacity: 0.65; }
   .site-footer { background: #0E131B; border-top: 1px solid @line; }
   .install-band { background: #173D46; }
   .profile-list .profile-primary .profile-status { background: #2C6847; }

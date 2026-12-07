@@ -1,9 +1,21 @@
+.journal-code-comparison { margin-block: @space-lg; }
+.journal-code-comparison .code-tabs:not([hidden]) ~ [role="tabpanel"] > .code-window-bar { display: none; }
+.journal-prose .journal-code-comparison pre { margin: 0; padding-top: 3rem; }
+.journal-code-comparison pre > .copy-code { opacity: 1; }
+.journal-prose .journal-code-comparison .journal-code-note {
+  margin: 0;
+  padding: @space-sm @space-md;
+  border-block: 1px solid @code-line;
+  background: @code-panel;
+  color: @code-panel-ink;
+}
+
 // A short source preview opens into the complete, copyable example.
 .journal-code-disclosure {
   margin: @space-lg 0;
-  border: 1px solid @line-dark;
-  background: @ink-deep;
-  color: #E7EFF0;
+  border: 1px solid @code-line;
+  background: @code-frame;
+  color: @code-ink;
 }
 
 .journal-code-disclosure > summary {
@@ -18,7 +30,8 @@
   display: block;
   max-height: calc(1.25rem + 6 * 1.7em);
   padding: 1.25rem 1.4rem 0;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   font-family: @font-mono;
   font-size: 0.82rem;
   line-height: 1.7;
@@ -30,7 +43,7 @@
   position: absolute;
   inset: auto 0 0;
   height: 3.4em;
-  background: linear-gradient(transparent, @ink-deep);
+  background: linear-gradient(transparent, @code-frame);
   content: "";
   pointer-events: none;
 }
@@ -39,7 +52,7 @@
   padding-bottom: @space-sm;
 }
 .journal-code-disclosure--fence .journal-code-preview::after { display: none; }
-.journal-code-disclosure--fence .journal-code-action { border-top: 1px solid @line-dark; }
+.journal-code-disclosure--fence .journal-code-action { border-top: 1px solid @code-line; }
 .journal-prose .journal-captioned > .journal-code-disclosure--fence { margin: 0; }
 
 .journal-code-action {
@@ -48,20 +61,20 @@
   align-items: center;
   min-height: 3rem;
   padding: @space-sm @space-md;
-  color: #83D4C9;
+  color: var(--code-action-ink, @teal-deep);
   font-family: @font-mono;
   font-size: 0.76rem;
   font-weight: 600;
 }
 .journal-code-action span[aria-hidden] { margin-left: @space-xs; }
-.journal-code-disclosure > summary:hover .journal-code-action { background: @strong-surface; color: @white; }
+.journal-code-disclosure > summary:hover .journal-code-action { background: @code-panel; color: @code-active-ink; }
 .journal-code-collapse { display: none; }
 .journal-code-disclosure[open] > summary {
   position: sticky;
   top: @header-h;
   z-index: 3;
-  border-bottom: 1px solid @line-dark;
-  background: @ink-deep;
+  border-bottom: 1px solid @code-line;
+  background: @code-frame;
 }
 .journal-code-disclosure--fence[open] { display: flex; flex-direction: column-reverse; }
 .journal-code-disclosure--fence[open] > summary { position: static; border-bottom: 0; }
