@@ -21,7 +21,7 @@ banner-header: "Case Study"
 banner-body: |-
   Welcome to the Case Study series!
 
-  This started with the slightly dubious idea of writing from a spammer's point of view. I ended up following the developers whose application was being abused instead. It gave me a way to connect the mail settings and security features to problems you might actually encounter in your own application. I've given these developers a fairly rough time here. Hopefully you'll honour their suffering by learning from their solutions!
+  This started with the slightly dubious idea of writing from a spammer's point of view. I ended up following the developers whose application was being abused instead. It gave me a way to connect the [mail settings](/journal/benchmarking-your-smtp-server.html#pick-the-mailer-settings) and security features to problems you might actually encounter in your own application. I've given these developers a fairly rough time here. Hopefully you'll honour their suffering by learning from their solutions!
 ---
 
 Staple & Sons sells things that hold other things together. Shelving, packaging, office furniture. There's nothing really special about Staple & Sons, it's all a little boring, really. Little did they know, their business was going to get a little bit less boring very soon.
@@ -279,13 +279,14 @@ These are momentary estimates, not a promise that the next send will fit. The di
 
 The backlog doesn't need to move into Java heap all at once. Having scaled up to a hundred send workers per deployment, the devs now leave pending messages in the database and try just two workers for bulk mail.
 
-The limits control three different things:
+The limits control four different things:
 
 - Workers executing sends
 - Tasks waiting for a worker
 - Reusable SMTP connections
+- Recipient submissions over a rolling period
 
-Two connections don't mean two messages per second, and none of these settings knows how much mail a customer is allowed to send in a day. Admission and sending rates are still the application's job. The [queue documentation](/sending-and-execution.html#section-async-queue) covers what happens when work is rejected, and the [pooling documentation](/smtp-connection-pooling.html#option-mailer) explains connection reuse.
+Two connections don't mean two messages per second. The devs agree a recipient rate for bulk mail, divide it among deployments and store this instance's share in `recipientsPerMinutePerInstance`. SJM's [sending limits](/sending-and-execution.html#section-sending-limits) can pace that share; the [queue](/sending-and-execution.html#section-async-queue) and [pool](/smtp-connection-pooling.html#option-mailer) settings still control different resources.
 
 Their setup uses `batch-module` for the workers and connection pool; this trial configuration goes on top of the SMTP settings they already have, before the `buildMailer()` call above:
 
@@ -297,6 +298,12 @@ mailerBuilder
         .withQueueCapacity(20) // keep the rest in the database
         .rejectWhenFull() // tell the dispatcher to back off when full
         .build())
+    // this instance's agreed share, counted by actual envelope recipients
+    .withSendingLimitsConfig(SendingLimitsConfig.builder()
+        .withRecipientRateLimit(recipientsPerMinutePerInstance, Duration.ofMinutes(1))
+        .withRateLimitGroup("portal-bulk") // Mailers in this factory share the same local rate
+        .withRateLimitBurstsAllowed(false) // spread starts; don't dump a minute's mail at once
+        .build())
     // no need to stay connected at all times
     .withConnectionPoolConfig(ConnectionPoolConfig.builder()
         .withCoreSize(0) // no need to stay connected at all times
@@ -307,7 +314,7 @@ mailerBuilder
     .withMailSendTimeout(Duration.ofSeconds(30));
 ```
 
-The two-second limit only covers obtaining a connection. The thirty-second [send budget](/sending-and-execution.html#section-send-deadlines) also covers using it; their managed Angus transport can abort stuck socket I/O. A timeout still doesn't prove that the relay rejected the message, as the retry job is about to find out.
+The local rate group doesn't coordinate other processes or enforce an organisation-wide daily quota. Waiting for SJM's rate limit does consume the thirty-second [send budget](/sending-and-execution.html#section-send-deadlines), so the dispatcher shouldn't flood the local queue with jobs that cannot start in time. The two-second claim limit only covers obtaining a connection; managed Angus can also abort stuck socket I/O. A timeout still doesn't prove that the relay rejected the message, as the retry job is about to find out.
 
 `outbox` is their database queue, and `QueuedMail` supplies the database ID, account ID and `Email`. Both belong to their application, not Simple Java Mail.
 
@@ -425,7 +432,7 @@ void stopDispatching() throws Exception {
 }
 ```
 
-They keep the two-worker `mailer` for bulk work and build a smaller one for account messages. Reusing the builder's SMTP, archive-observer and security settings doesn't change the Mailer they already built. A new cluster key gives the second Mailer its own connection pool:
+They keep the two-worker `mailer` for bulk work and build a smaller one for account messages. Reusing the builder's SMTP, archive-observer and security settings doesn't change the Mailer they already built. Account mail gets its own pool and rate group, with its agreed share in `accountRecipientsPerMinutePerInstance`; the two shares together must fit their allocation across deployments:
 
 ```java
 Mailer accountMailer = mailerBuilder
@@ -436,6 +443,10 @@ Mailer accountMailer = mailerBuilder
     .withAsyncExecutionConfig(mailerBuilder.getAsyncExecutionConfig().toBuilder()
         .withThreadPoolSize(1)
         .withQueueCapacity(5)
+        .build())
+    .withSendingLimitsConfig(mailerBuilder.getSendingLimitsConfig().toBuilder()
+        .withRecipientRateLimit(accountRecipientsPerMinutePerInstance, Duration.ofMinutes(1))
+        .withRateLimitGroup("portal-account") // don't inherit bulk's pacing group
         .build())
     .buildMailer();
 
@@ -456,11 +467,15 @@ They compare the timing figures while adjusting limits and watching the relays. 
 
 ### What changes at RelayDesk and Polar Meridian?
 
-<img src="/assets/journal/company-logos/relaydesk.png" alt="RelayDesk" class="journal-paragraph-image image-align-left" style="width:200px;" />
+<a href="/case-studies/relaydesk.html" aria-label="Read the RelayDesk case study" style="display:block; width:fit-content;">
+  <img src="/assets/journal/company-logos/relaydesk.png" alt="RelayDesk" class="journal-paragraph-image image-align-left" style="width:200px;" />
+</a>
 
 RelayDesk's quiet customer routes also suit a core size of zero. For a busy support team, though, `ConnectionPoolConfig.Builder.withCoreSize(1)` could be worth keeping a connection ready, saving repeated connection, TLS and authentication setup between bursts. That costs a connection per pool and worker replica, so it would be a choice for that route, not a default for every customer.
 
-<img src="/assets/journal/company-logos/polar-meridian-systems.png" alt="Polar Meridian Systems" class="journal-paragraph-image image-align-left" style="width:200px;" />
+<a href="/case-studies/polar-meridian.html" aria-label="Read the Polar Meridian Systems case study" style="display:block; width:fit-content;">
+  <img src="/assets/journal/company-logos/polar-meridian-systems.png" alt="Polar Meridian Systems" class="journal-paragraph-image image-align-left" style="width:200px;" />
+</a>
 
 Polar Meridian budgets workers and connections across its deployments and reserves capacity by workload. Its urgent service notices and bulk runs don't get the same allocation. Where Staple & Sons starts small and watches its relays, Polar Meridian sizes those allocations against submission targets and load tests. A larger pool has to earn its keep there too.
 
@@ -682,7 +697,9 @@ If the partner automates processing of that PDF, its application can check [the 
 
 ---
 
-<img src="/assets/journal/company-logos/polar-meridian-systems.png" alt="Polar Meridian Systems" class="journal-paragraph-image image-align-left" style="width:200px;" />
+<a href="/case-studies/polar-meridian.html" aria-label="Read the Polar Meridian Systems case study" style="display:block; width:fit-content;">
+  <img src="/assets/journal/company-logos/polar-meridian-systems.png" alt="Polar Meridian Systems" class="journal-paragraph-image image-align-left" style="width:200px;" />
+</a>
 
 Polar Meridian Systems attaches an encryption certificate to each `Recipient`, so one message can go to several partners with different keys. Staple & Sons keeps it on the email builder for these one-partner exchanges. RelayDesk's wholesale conversations use [OpenPGP](/security.html#section-sending-openpgp) where that is what its customer's partners already use.
 
