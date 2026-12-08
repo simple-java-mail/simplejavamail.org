@@ -121,7 +121,7 @@ banner-body: >-
 
 The header is plain text and CSS displays it in uppercase. Use inline Markdown in the body for links and emphasis. HTML tags in the body display as text.
 
-For a diagram that Typora and the website can both render, set `mermaid: true` and use a fenced `mermaid` block. The website loads its local Mermaid renderer only for articles carrying that flag.
+For a diagram that Typora and the website can both render, set `mermaid: true` and use a fenced `mermaid` block. The website loads Mermaid from jsDelivr only for articles carrying that flag.
 
 For a tall diagram, keep the fence's language as just `mermaid` so Typora recognizes it, and add `%% journal: compact` on a line inside the block:
 

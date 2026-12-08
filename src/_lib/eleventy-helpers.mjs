@@ -41,7 +41,8 @@ ${fullCode}</details>
 `;
     }
     const compactClass = /^\s*%% journal: compact\s*$/mu.test(token.content) ? " mermaid-compact" : "";
-    const diagram = `<pre class="mermaid${compactClass}">${markdown.utils.escapeHtml(token.content)}</pre>`;
+    const loading = '<span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>';
+    const diagram = `<pre class="mermaid${compactClass}">${loading}<span hidden>${markdown.utils.escapeHtml(token.content)}</span></pre>`;
     // The caption plugin supplies the enclosing figure when a caption is present.
     if (token.meta?.journalCaptioned) return `${diagram}\n`;
     return `<figure class="journal-diagram" data-pagefind-ignore>${diagram}</figure>\n`;

@@ -1,9 +1,39 @@
 interface MermaidApi {
   initialize(config: Record<string, unknown>): void;
-  run(options: { querySelector?: string; nodes?: HTMLElement[] }): Promise<void>;
+  render(id: string, source: string, container: HTMLElement): Promise<{
+    svg: string;
+    bindFunctions?: (element: HTMLElement) => void;
+  }>;
 }
 
-const mermaid = (window as Window & { mermaid?: MermaidApi }).mermaid;
+const mermaidWindow = window as Window & { mermaid?: MermaidApi };
+// Keep the CDN version and the Article Workbench's npm dependency in sync.
+const mermaidCdn = 'https://cdn.jsdelivr.net/npm/mermaid@12.0.0/dist/mermaid.min.js';
+const mermaidIntegrity = 'sha384-xzghz1GQ5u9HCpVskeDPqMsdogD1yvuMQbEK53+wi+G70+6J1AG0L2cfi9PHjDWI';
+
+function loadMermaid(): Promise<MermaidApi> {
+  if (mermaidWindow.mermaid) return Promise.resolve(mermaidWindow.mermaid);
+
+  const script = document.createElement('script');
+  if (document.documentElement.classList.contains('wb-frame')) {
+    script.src = '/assets/lib/mermaid.min.js';
+  } else {
+    script.src = mermaidCdn;
+    script.integrity = mermaidIntegrity;
+    script.crossOrigin = 'anonymous';
+  }
+  return new Promise<MermaidApi>((resolve, reject) => {
+    script.onload = () => {
+      if (mermaidWindow.mermaid) resolve(mermaidWindow.mermaid);
+      else reject(new Error('The Mermaid library did not initialize.'));
+    };
+    script.onerror = () => reject(new Error('The Mermaid library could not load.'));
+    document.head.append(script);
+  }).catch((error: unknown) => {
+    script.remove();
+    throw error;
+  });
+}
 
 // Sequence actors do not support image glyphs. Keep a normal actor in the
 // editable source (and other Markdown viewers), then replace only its drawing.
@@ -201,27 +231,57 @@ function applyImageBranchLinks(element: HTMLElement, source: string): void {
 
 const diagramSources = new WeakMap<HTMLElement, string>();
 let diagramRendering: Promise<void> = Promise.resolve();
+let nextDiagramId = 0;
 
-// Existing drawings are retained unless their source or effective theme changes.
-export function renderJournalDiagrams(root: ParentNode = document, redraw = false): Promise<void> {
-  const elements = Array.from(root.querySelectorAll<HTMLElement>('.mermaid'));
-  diagramRendering = diagramRendering.then(async () => {
-    if (!mermaid) return;
-    const sources = elements.filter(element => element.isConnected && (redraw || element.dataset.processed !== 'true')).map(element => {
-      const source = element.dataset.processed === 'true'
-        ? diagramSources.get(element) ?? element.textContent ?? ''
-        : element.textContent ?? '';
-      diagramSources.set(element, source);
-      return { element, source };
-    });
-    if (!sources.length) return;
-    const cyberpunk = document.documentElement.classList.contains('journal-theme-cyberpunk');
-    const terminalLayout = Boolean(document.querySelector('.journal-article-terminal'));
-    const fontFamily = terminalLayout ? '"IBM Plex Mono", monospace' : '"IBM Plex Sans", "Segoe UI", sans-serif';
-    const fontSize = terminalLayout ? 13 : 14;
-  const initialize = (): void => mermaid.initialize({
+// Authored styles override Mermaid's theme. Give the site's light colors dark equivalents.
+const darkStyleColors: Record<string, string> = {
+  '#ffffff': '#191F2B',
+  '#f6f7f3': '#202735',
+  '#ecefef': '#252E3D',
+  '#e6e8ea': '#202735',
+  '#9aa3a8': '#78889B',
+  '#757d84': '#9DA9B8',
+  '#87929a': '#9DA9B8',
+  '#5b6872': '#9DA9B8',
+  '#13212b': '#D2D7DF',
+  '#37474f': '#D2D7DF',
+  '#dcecf6': '#203040',
+  '#2f6f9f': '#9CBFDF',
+  '#e2f2f2': '#20343F',
+  '#e4f2f2': '#20343F',
+  '#087e8b': '#7BCBD6',
+  '#fff2d8': '#342D22',
+  '#e49a24': '#F0B765',
+  '#bb7a19': '#F0B765',
+  '#b7791f': '#F0B765',
+  '#65430c': '#F6D6A3',
+  '#704a13': '#F6D6A3',
+  '#fde8e8': '#39252C',
+  '#b83232': '#E6A4A4',
+  '#821b1b': '#F1BBBB',
+  '#e8f3ea': '#23382E',
+  '#3d8054': '#91BDA1',
+  '#234d32': '#B2D3BA',
+};
+
+function darkDiagramSource(source: string): string {
+  return source.replace(/^([ \t]*(?:classDef|style|linkStyle)[ \t]+\S+[ \t]+)([^\r\n]*)/gm,
+    (_line: string, command: string, declarations: string) => command + declarations.replace(
+      /(^|,[ \t]*)((?:fill|stroke|color)[ \t]*:[ \t]*)(#[0-9a-f]{6})(?=[ \t]*(?:[,;]|$))/gi,
+      (_declaration: string, separator: string, property: string, color: string) =>
+        separator + property + (darkStyleColors[color.toLowerCase()] ?? color),
+    ));
+}
+
+function initializeMermaid(mermaid: MermaidApi, dark: boolean): void {
+  const cyberpunk = document.documentElement.classList.contains('journal-theme-cyberpunk');
+  const terminalLayout = Boolean(document.querySelector('.journal-article-terminal'));
+  const fontFamily = terminalLayout ? '"IBM Plex Mono", monospace' : '"IBM Plex Sans", "Segoe UI", sans-serif';
+  const fontSize = terminalLayout ? 13 : 14;
+  mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'strict',
+    suppressErrorRendering: true,
     // Mermaid 12 defaults to ELK and its new "neo" look. Keep the established
     // Journal diagrams visually stable.
     layout: 'dagre',
@@ -240,7 +300,7 @@ export function renderJournalDiagrams(root: ParentNode = document, redraw = fals
       textColor: '#13212B',
       fontFamily,
       fontSize: `${fontSize}px`,
-      ...(document.documentElement.classList.contains('site-theme-dark') ? {
+      ...(dark ? {
         darkMode: true,
         background: '#191F2B',
         primaryColor: '#20343F',
@@ -309,29 +369,96 @@ export function renderJournalDiagrams(root: ParentNode = document, redraw = fals
       useMaxWidth: true,
     },
   });
+}
 
-    await document.fonts.ready;
-    initialize();
-    for (const { element, source } of sources) {
-      element.removeAttribute('data-processed');
-      element.textContent = source;
+function showDiagramError(element: HTMLElement, source: string): void {
+  const fallback = document.createElement('span');
+  fallback.className = 'mermaid-fallback';
+  const status = document.createElement('span');
+  status.setAttribute('role', 'status');
+  status.textContent = 'Diagram unavailable.';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'View diagram source';
+  button.setAttribute('aria-expanded', 'false');
+  const code = document.createElement('code');
+  code.hidden = true;
+  code.textContent = source;
+  button.addEventListener('click', () => {
+    code.hidden = !code.hidden;
+    button.setAttribute('aria-expanded', String(!code.hidden));
+    button.textContent = code.hidden ? 'View diagram source' : 'Hide diagram source';
+  });
+  fallback.append(status, button, code);
+  element.replaceChildren(fallback);
+  element.dataset.processed = 'true';
+}
+
+async function renderDiagram(mermaid: MermaidApi, element: HTMLElement, source: string, dark: boolean): Promise<void> {
+  const canvas = document.createElement('span');
+  canvas.className = 'mermaid-measure';
+  canvas.setAttribute('aria-hidden', 'true');
+  element.append(canvas);
+  try {
+    const definition = dark ? darkDiagramSource(source) : source;
+    const { svg, bindFunctions } = await mermaid.render(`mermaid-sjm-${++nextDiagramId}`, definition.trim(), canvas);
+    if (!canvas.isConnected) return;
+    canvas.innerHTML = svg;
+    const drawing = canvas.querySelector(':scope > svg');
+    if (!drawing) throw new Error('Mermaid did not return a diagram.');
+    applyPortraitLinks(canvas, source);
+    applyImageBranchLinks(canvas, source);
+    applyActorPortraits(canvas, source);
+    await applySequenceNodeImages(canvas, source);
+    if (!canvas.isConnected) return;
+
+    if (element.closest('[data-diagram-lightbox]')
+      && typeof document.querySelector<HTMLDialogElement>('[data-image-dialog]')?.showModal === 'function') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.diagramPreview = '';
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.append(drawing, 'Enlarge diagram');
+      element.replaceChildren(button);
+    } else {
+      element.replaceChildren(drawing);
     }
-    await mermaid.run({ nodes: sources.map(item => item.element) });
-    for (const { element, source } of sources) {
-      applyPortraitLinks(element, source);
-      applyImageBranchLinks(element, source);
-      applyActorPortraits(element, source);
-      await applySequenceNodeImages(element, source);
-      const svg = element.querySelector(':scope > svg');
-      if (svg && element.closest('[data-diagram-lightbox]')
-        && typeof document.querySelector<HTMLDialogElement>('[data-image-dialog]')?.showModal === 'function') {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.dataset.diagramPreview = '';
-        button.setAttribute('aria-haspopup', 'dialog');
-        button.append(svg, 'Enlarge diagram');
-        element.append(button);
-      }
+    element.dataset.processed = 'true';
+    bindFunctions?.(element);
+  } catch (error) {
+    console.error('Unable to render Mermaid diagram.', error);
+    if (canvas.isConnected && element.dataset.processed !== 'true') showDiagramError(element, source);
+  } finally {
+    canvas.remove();
+  }
+}
+
+// Keep existing drawings in place until their replacements are ready.
+export function renderJournalDiagrams(root: ParentNode = document, redraw = false): Promise<void> {
+  const elements = Array.from(root.querySelectorAll<HTMLElement>('.mermaid'));
+  diagramRendering = diagramRendering.then(async () => {
+    const pending = elements.filter(element => element.isConnected && (redraw || element.dataset.processed !== 'true'));
+    if (!pending.length) return;
+    let mermaid: MermaidApi | undefined;
+    let dark = false;
+    try {
+      const library = await loadMermaid();
+      const { classList } = document.documentElement;
+      dark = classList.contains('site-theme-dark') || classList.contains('journal-theme-cyberpunk');
+      initializeMermaid(library, dark);
+      await document.fonts.ready;
+      mermaid = library;
+    } catch (error) {
+      console.error('Unable to initialize Mermaid.', error);
+    }
+
+    for (const element of pending) {
+      if (!element.isConnected) continue;
+      const source = element.dataset.processed === 'true' ? diagramSources.get(element) : element.textContent;
+      if (source == null) continue;
+      diagramSources.set(element, source);
+      if (mermaid) await renderDiagram(mermaid, element, source, dark);
+      else if (element.dataset.processed !== 'true') showDiagramError(element, source);
     }
   }).catch((error: unknown) => { console.error('Unable to render Mermaid diagram.', error); });
   return diagramRendering;

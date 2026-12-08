@@ -151,27 +151,40 @@ test("dark company-logo treatment targets only the two flat logos and preserves 
   assert.doesNotMatch(selectors, /relaydesk|\.case-study-logo|\.journal-company-logo/);
 });
 
-test("Mermaid colors follow the palette and its geometry follows the authored article layout", async () => {
+test("Mermaid defaults and authored styles follow the palette while geometry follows the article layout", async () => {
   const source = readFileSync(new URL("../src/scripts/mermaid.ts", import.meta.url), "utf8");
   const script = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  const diagram = [
+    'flowchart TB',
+    '  A["Authored color #DCECF6"] --> B',
+    '  classDef application fill:#DCECF6, stroke:#2f6f9f,color:#13212B',
+    '  style B fill:#F6F7F3,stroke:#9AA3A8,color:#37474F',
+    '  linkStyle 0 stroke:#087E8B,stroke-width:1.75px,color:#ABCDEF;',
+  ].join('\n');
   const initialize = async (classes, terminalLayout = false) => {
     let configuration;
+    let renderedSource;
     let complete;
     const rendered = new Promise((resolve) => { complete = resolve; });
     runInNewContext(script, {
       document: {
         documentElement: { classList: { contains: (name) => classes.includes(name) } },
         querySelector: (selector) => selector === ".journal-article-terminal" && !terminalLayout ? null : ({}),
-        querySelectorAll: () => [{ isConnected: true, dataset: {}, textContent: 'graph TD; A-->B', removeAttribute: () => {}, querySelectorAll: () => [] }],
+        querySelectorAll: () => [{ isConnected: true, dataset: {}, textContent: diagram, append: () => {} }],
+        createElement: () => ({ isConnected: false, setAttribute: () => {}, remove: () => {} }),
         fonts: { ready: Promise.resolve() }, addEventListener: () => {},
       },
       window: { mermaid: {
         initialize: (config) => { configuration = config; },
-        run: async () => { complete(); },
+        render: async (_id, definition) => {
+          renderedSource = definition;
+          complete();
+          return { svg: "<svg></svg>" };
+        },
       } }, console, exports: {},
     });
     await rendered;
-    return configuration;
+    return { ...configuration, renderedSource };
   };
   const light = await initialize([]);
   const dark = await initialize(["site-theme-dark"]);
@@ -181,6 +194,14 @@ test("Mermaid colors follow the palette and its geometry follows the authored ar
   const cyberpunkOverride = await initialize(["site-theme-dark", "journal-theme-cyberpunk"]);
   assert.equal(light.themeVariables.primaryBorderColor, "#087E8B");
   assert.equal(dark.themeVariables.primaryBorderColor, "#7BCBD6");
+  assert.equal(light.renderedSource, diagram);
+  assert.equal(dark.renderedSource, [
+    'flowchart TB',
+    '  A["Authored color #DCECF6"] --> B',
+    '  classDef application fill:#203040, stroke:#9CBFDF,color:#D2D7DF',
+    '  style B fill:#202735,stroke:#78889B,color:#D2D7DF',
+    '  linkStyle 0 stroke:#7BCBD6,stroke-width:1.75px,color:#ABCDEF;',
+  ].join('\n'));
   assert.equal(cyberpunk.themeVariables.primaryBorderColor, "#F6CB43");
   assert.equal(cyberpunk.themeVariables.lineColor, "#35D9EF");
   assert.equal(cyberpunk.themeVariables.noteBorderColor, "#BB80E9");
@@ -928,12 +949,11 @@ test("expandable fences preview ten lines and keep the full code available", () 
   assert.doesNotMatch(render("java", source), /<details/);
 });
 
-test("Markdown Mermaid fences become progressively enhanced journal diagrams", () => {
+test("Markdown Mermaid fences show a loading indicator and keep the escaped source hidden", () => {
   const markdown = createMarkdownLibrary();
   const rendered = markdown.render("```mermaid\nflowchart LR\n  A --> B\n  C[<script>]\n```\n");
   assert.match(rendered, /<figure class="journal-diagram" data-pagefind-ignore>/);
-  assert.match(rendered, /<pre class="mermaid">/);
-  assert.match(rendered, /C\[&lt;script&gt;\]/);
+  assert.match(rendered, /<pre class="mermaid"><span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"><\/span><span hidden>flowchart LR\n  A --&gt; B\n  C\[&lt;script&gt;\]\n<\/span><\/pre>/);
   assert.doesNotMatch(rendered, /language-mermaid/);
 });
 
@@ -960,7 +980,7 @@ test("compact Mermaid sizing uses a comment inside a standard fence, with or wit
       const source = ('```mermaid\n%% journal: compact\nflowchart TB\nA --> B\n```\n' + caption).replaceAll("\n", newline);
       assert.equal(markdown.parse(source, {}).find((token) => token.type === "fence").info, "mermaid");
       const rendered = markdown.render(source);
-      assert.match(rendered, /<pre class="mermaid mermaid-compact">%% journal: compact\nflowchart TB/);
+      assert.match(rendered, /<pre class="mermaid mermaid-compact">.*<span hidden>%% journal: compact\nflowchart TB/);
       assert.equal((rendered.match(/<figure\b/g) || []).length, 1);
       assert.equal(rendered.includes("<figcaption>"), Boolean(caption));
     }
@@ -976,7 +996,7 @@ test("consecutive diagram, code and image captions remain separate figures", () 
   assert.equal((rendered.match(/<figure\b/g) || []).length, 4);
   assert.equal((rendered.match(/<figcaption>/g) || []).length, 3);
   assert.equal((rendered.match(/class="journal-captioned journal-diagram"/g) || []).length, 1);
-  assert.match(rendered, /<figure class="journal-diagram" data-pagefind-ignore><pre class="mermaid">sequenceDiagram/);
+  assert.match(rendered, /<figure class="journal-diagram" data-pagefind-ignore><pre class="mermaid">.*<span hidden>sequenceDiagram/);
   assert.match(rendered, /<\/figure>\s*<p>Ordinary prose\.<\/p>/);
 });
 

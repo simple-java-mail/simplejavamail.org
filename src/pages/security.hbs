@@ -986,6 +986,8 @@ ValueInspection invoiceProtection =
 EncryptionStatus encryption = invoiceProtection.getEncryptionStatus();
 SignatureStatus signature = invoiceProtection.getSignatureStatus();</code></pre>
           <figure class="doc-diagram mermaid" data-pagefind-ignore>
+            <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+            <span hidden>
 %%{init: { "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 20, "wrappingWidth": 160 } } }%%
 flowchart TB
     accTitle: Open the message, check the PDF, then approve the signer
@@ -994,6 +996,7 @@ flowchart TB
     pdf["&lt;b&gt;Check the invoice PDF&lt;/b&gt;&lt;br/&gt;Inspect its signature coverage"]
     signer["&lt;b&gt;Approve the signer&lt;/b&gt;&lt;br/&gt;Match the partner's signing key"]
     open --&gt; pdf --&gt; signer
+            </span>
           </figure>
           <p>Opening the outer message gives you readable content. For this invoice, require a signature that verifies and
             covers the whole PDF. Before acting on it, use the <a href="#section-inspecting-received-protection">received-protection

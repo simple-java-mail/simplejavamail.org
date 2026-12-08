@@ -441,6 +441,8 @@ CompletableFuture&lt;SmtpConnectionReport&gt; pending =
     <p>You set STARTTLS, but did this connection actually negotiate it? <code>mailer.getTransportStrategy()</code> shows the configured
       strategy. The probe report describes what happened on the connection it opened.</p>
     <figure class="doc-diagram mermaid" data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
 %%{init: { "flowchart": { "padding": 8, "nodeSpacing": 24, "rankSpacing": 32, "wrappingWidth": 140 } } }%%
 flowchart TB
     accTitle: What each SMTP diagnostic tells you
@@ -452,6 +454,7 @@ flowchart TB
     settings --&gt;|Probe a connection| probe
     settings --&gt;|Send a message| submit
     submit -.-&gt;|If reported| delivery
+      </span>
     </figure>
     <p>For a message you sent, check the <a href="/analyzing-send-results.html#section-get-receipt">submission receipt</a> for relay acceptance.
       If a <a href="/delivery-reports.html">delivery report</a> arrives later, it can tell you what happened to individual recipients.</p>

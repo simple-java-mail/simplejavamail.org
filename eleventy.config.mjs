@@ -98,7 +98,6 @@ export default function (eleventyConfig) {
 
   eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
   eleventyConfig.addPassthroughCopy({ "src/lib": "assets/lib" });
-  eleventyConfig.addPassthroughCopy({ "node_modules/mermaid/dist/mermaid.min.js": "assets/lib/mermaid.min.js" });
   eleventyConfig.addPassthroughCopy({ "src/static": "." });
   if (process.env.ELEVENTY_RUN_MODE === "serve" && existsSync(path.join(root, ".local/downloads"))) {
     eleventyConfig.addPassthroughCopy({ ".local/downloads": "downloads" });

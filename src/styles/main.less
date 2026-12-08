@@ -349,6 +349,64 @@ html:has(.migration-notice) { scroll-padding-top: calc(@header-h + 6rem); }
 .legacy-doc-content a { overflow-wrap: anywhere; }
 .legacy-doc-content .wide { max-width: none; }
 .legacy-doc-content .full-width-example { grid-column-start: 1; grid-column-end: -1; min-width: 0; }
+.mermaid { position: relative; }
+.mermaid-loading, .mermaid-fallback {
+  display: block;
+  min-height: 3rem;
+  width: 100%;
+  color: @steel;
+  font-family: @font-sans;
+  font-size: 0.875rem;
+  text-align: center;
+  white-space: normal;
+}
+.mermaid-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+}
+.mermaid-loading::before {
+  content: "";
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 2px solid @line;
+  border-top-color: @teal;
+  border-radius: 50%;
+}
+.mermaid-loading::after { content: attr(aria-label) "…"; }
+@keyframes mermaid-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: no-preference) {
+  .mermaid-loading::before { animation: mermaid-spin 0.8s linear infinite; }
+}
+@media (scripting: none) {
+  .mermaid-loading::before { content: none; }
+  .mermaid-loading::after { content: "Enable JavaScript to view this diagram."; }
+}
+// Give the temporary SVG a layout box for measurement while the status stays visible.
+.mermaid-measure {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.mermaid-fallback button {
+  margin-inline-start: 0.5rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: @teal-deep;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.mermaid-fallback code:not([hidden]) {
+  display: block;
+  margin-top: 0.5rem;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .doc-diagram {
   max-width: 34rem;
   margin: @space-lg 0;
@@ -356,15 +414,6 @@ html:has(.migration-notice) { scroll-padding-top: calc(@header-h + 6rem); }
   border: 1px solid @line;
   border-top: 3px solid @teal;
   background: @surface;
-}
-// Mermaid measures the temporary SVG inside the figure before inserting the diagram.
-.doc-diagram:not(:has(> svg)) {
-  height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  overflow: hidden;
-  visibility: hidden;
 }
 // Global reduced-motion transitions can distort the SVG measurements.
 .doc-diagram, .doc-diagram * {
