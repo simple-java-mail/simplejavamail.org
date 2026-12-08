@@ -423,8 +423,8 @@ CompletableFuture&lt;SmtpConnectionReport&gt; pending =
       <p>
         <code>getExtensions()</code> includes unknown extensions and repeated advertisements, in sorted name order.
         <code>supports("DSN")</code> is case-insensitive; the same lookup works for SMTPUTF8, 8BITMIME, PIPELINING, CHUNKING,
-        BINARYMIME and REQUIRETLS. These are server advertisements, not claims that Simple Java Mail used or implemented those features.
-        In particular, this probe adds no PIPELINING or CHUNKING send path.
+        BINARYMIME and REQUIRETLS. The report shows what the relay advertised on the probe connection.
+        The sending transport checks its own connection's capabilities when deciding whether to use an extension such as envelope PIPELINING.
       </p>
       <p>
         <code>getMaximumMessageSize()</code> only returns a consistent positive numeric SIZE limit. An absent limit, zero (no fixed maximum),

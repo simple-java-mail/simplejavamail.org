@@ -201,7 +201,7 @@ These projects have had years to find out what goes wrong when real applications
 
 #### The work that took me upstream
 
-Some of that comparison took me upstream to Angus, the SMTP provider behind SJM. Angus merged my [fix for leading dots in CHUNKING transfers](https://github.com/eclipse-ee4j/angus-mail/pull/210). Version 10 includes the [negotiated PIPELINING support I contributed to Angus](https://github.com/eclipse-ee4j/angus-mail/pull/220). When enabled and supported by the relay, it lets the client send several envelope commands before waiting for the replies. The investigation even led to [hostname-verification fixes in Angus](https://github.com/eclipse-ee4j/angus-mail/pull/242) and [a bug report further upstream in Google's Conscrypt](https://github.com/google/conscrypt/issues/1567).
+Some of that comparison took me upstream to Angus, the SMTP provider behind SJM. Angus merged my [fix for leading dots in CHUNKING transfers](https://github.com/eclipse-ee4j/angus-mail/pull/210). Version 10 includes the [negotiated PIPELINING support I contributed to Angus](https://github.com/eclipse-ee4j/angus-mail/pull/220). When you enable PIPELINING and the relay supports it, the client can send several envelope commands before waiting for the replies. The investigation even led to [hostname-verification fixes in Angus](https://github.com/eclipse-ee4j/angus-mail/pull/242) and [a bug report further upstream in Google's Conscrypt](https://github.com/google/conscrypt/issues/1567).
 
 ## Version 10 takes Simple past the happy path
 

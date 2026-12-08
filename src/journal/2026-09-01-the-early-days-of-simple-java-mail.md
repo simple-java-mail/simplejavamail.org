@@ -320,6 +320,6 @@ The CircleCI folks gave me a shout-out too and even sent me a T-shirt. Davin had
 
 ## I don’t always say yes
 
-When [someone asked for proxy support](/sources/google-code/vesijama/issue-3.html#comment-6), I said *not now*. I ended up [adding SOCKS support myself](https://github.com/bbottema/simple-java-mail/issues/38) years later, and now I’m [overhauling it again for 10.0.0](https://github.com/bbottema/simple-java-mail/issues/922). Copying sent mail into an IMAP folder got a [*no*](https://github.com/bbottema/simple-java-mail/issues/191#issuecomment-460758992). That was the application’s job.
+When [someone asked for proxy support](/sources/google-code/vesijama/issue-3.html#comment-6), I said *not now*. I ended up [adding SOCKS support myself](https://github.com/bbottema/simple-java-mail/issues/38) years later. In 10.0.0 I [replaced the local bridge](https://github.com/bbottema/simple-java-mail/issues/922) so Simple Java Mail connects directly to the authenticated SOCKS proxy. Copying sent mail into an IMAP folder got a [*no*](https://github.com/bbottema/simple-java-mail/issues/191#issuecomment-460758992). That was the application’s job.
 
 Twenty years in, I’m glad people take the time to tell me where they got stuck. Sometimes they even turn up with a patch.

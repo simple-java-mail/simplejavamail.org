@@ -200,7 +200,7 @@ I got a chance to test the waters. While locally testing Angus's CHUNKING suppor
 
 Two quiet months later I [asked about the review](https://github.com/eclipse-ee4j/angus-mail/pull/210#issuecomment-6074912949). The fix went in that morning. While I still had their attention, I thought I'd ask about one more little thing. [SMTP PIPELINING](https://github.com/eclipse-ee4j/angus-mail/issues/213).
 
-When my next patch went through in under two days, I felt ready to open the [larger pull request](https://github.com/eclipse-ee4j/angus-mail/pull/220). I'm proud to say that implementation is now part of the Angus transport SJM 10.0.0 uses.
+When my next patch went through in under two days, I felt ready to open the [larger pull request](https://github.com/eclipse-ee4j/angus-mail/pull/220). Angus merged it, and I'm proud to say envelope PIPELINING is available in Simple Java Mail 10.
 
 ### What landed in Angus
 
