@@ -29,7 +29,7 @@ banner-body: |-
 
   This one grew out of a question: when would you actually need multiple SMTP clusters in one application? Your company's mail infrastructure might already take care of that. But what if your customers insist on using their own mail servers? I wanted to put Simple Java Mail's clustering support to work in that situation and explore what we'd still need to build ourselves. If you've ever been handed somebody else's SMTP settings and told to make it work, this one's for you.
 
-  Also, it's cyberpunk for some reason. Enjoy, choom.
+  Also, it's [cyberpunk for some reason](/journal/is-it-still-my-library-im-not-ready-to-let-go.html#who-am-i-writing-the-cyberpunk-story-for). Enjoy, choom.
 ---
 
 Between the corporate towers and street-level businesses, a team of runners enter a grimy bar. It's their usual spot for winding down after a run. In the corner sits an orc, preoccupied with his pad, scrolling. A repair gig catches his eye. He accepts. The half-orc waitress sets down his beer, but he is already getting up, waving his cred stick. He puts the pad inside his worn brown leather jacket, eyes the group of runners for a second and heads out, leaving the beer untouched. Outside, he climbs into a Juniper Nomad air taxi and takes off.
