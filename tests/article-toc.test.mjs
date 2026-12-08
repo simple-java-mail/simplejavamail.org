@@ -9,19 +9,39 @@ const script = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS },
 }).outputText;
 
-function fixture(withArticle = true, pageOffset = 0, headingTops = [500, 1200, 1800]) {
+function fixture(withArticle = true, pageOffset = 0, headingTops = [500, 1200, 1800], railHeight = 0) {
   const listeners = new Map();
   const frames = [];
+  const railHeights = [];
+  const activeOffsets = [];
+  const railTop = -60;
+  const rail = railHeight ? {
+    getBoundingClientRect: () => ({ top: railTop, height: railHeight }),
+    style: {
+      setProperty(name, value) {
+        if (name === '--journal-rail-height') railHeights.push(value);
+        else {
+          assert.equal(name, '--journal-rail-active-offset');
+          activeOffsets.push(value);
+        }
+      },
+      removeProperty(name) {
+        assert.equal(name, '--journal-rail-active-offset');
+        activeOffsets.push(null);
+      },
+    },
+  } : null;
   const sections = headingTops.map((top, index) => ({
     id: `section-${index}`, top,
     matches: (selector) => selector === 'h2',
     getBoundingClientRect() { return { top: this.top }; },
   }));
-  const links = sections.map((heading) => {
+  const links = sections.map((heading, index) => {
     const attributes = new Map();
     const classes = new Set();
     return {
-      hash: `#${heading.id}`, attributes, classes,
+      hash: `#${heading.id}`, attributes, classes, railOffset: 150 + 30 * index,
+      getBoundingClientRect() { return { top: railTop + this.railOffset }; },
       classList: { toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name) },
       setAttribute: (name, value) => attributes.set(name, value),
       removeAttribute: (name) => attributes.delete(name),
@@ -33,7 +53,7 @@ function fixture(withArticle = true, pageOffset = 0, headingTops = [500, 1200, 1
     exports: {},
     document: {
       querySelector: (selector) => !withArticle ? null
-        : selector === '.journal-prose' ? article : { querySelectorAll: () => links },
+        : selector === '.journal-prose' ? article : { querySelectorAll: () => links, closest: () => rail },
       getElementById: (id) => sections.find((heading) => heading.id === id),
     },
     window: {
@@ -43,16 +63,21 @@ function fixture(withArticle = true, pageOffset = 0, headingTops = [500, 1200, 1
     getComputedStyle: () => ({ scrollMarginTop: '104px', scrollPaddingTop: `${pageOffset}px` }),
     ResizeObserver: class {
       constructor(callback) { resize = callback; }
-      observe(target) { assert.equal(target, article); }
+      observe(target) { assert.ok(target === article || target === rail); }
     },
   };
   runInNewContext(script, context);
   context.exports.initializeArticleToc();
   return {
     ...context.exports, sections, links, listeners, frames,
-    resize: () => resize(),
+    resize: () => resize([{ target: article }]),
+    resizeRail: (height) => {
+      railHeight = height;
+      resize([{ target: rail }]);
+    },
     flush: () => { while (frames.length) frames.shift()(); },
     active: () => links.findIndex((link) => link.attributes.get('aria-current') === 'location'),
+    railHeights, activeOffsets,
   };
 }
 
@@ -108,4 +133,41 @@ test('pages without the shared article ToC do not install scroll tracking', () =
 
 test('initial deep links use both page scroll padding and heading scroll margin', () => {
   assert.equal(fixture(true, 90, [-1000, 194, 900]).active(), 1);
+});
+
+test('the sticky sidebar height only updates when the sidebar changes size', () => {
+  const state = fixture(true, 0, [500, 1200, 1800], 650);
+  assert.deepEqual(state.railHeights, ['650px']);
+  state.listeners.get('scroll').callback();
+  state.resize();
+  state.flush();
+  assert.deepEqual(state.railHeights, ['650px']);
+  state.resizeRail(720.5);
+  assert.deepEqual(state.railHeights, ['650px', '720.5px']);
+});
+
+test('the sticky sidebar tracks the current link on selection and rail resize', () => {
+  const state = fixture(true, 0, [0, 1200, 1800], 650);
+  assert.equal(state.activeOffsets.at(-1), '150px');
+  const scroll = () => {
+    state.listeners.get('scroll').callback();
+    state.flush();
+  };
+  const updates = state.activeOffsets.length;
+  scroll();
+  assert.equal(state.activeOffsets.length, updates);
+
+  state.sections[1].top = 104;
+  scroll();
+  assert.equal(state.activeOffsets.at(-1), '180px');
+
+  state.links[1].railOffset = 192.5;
+  state.resizeRail(720.5);
+  state.flush();
+  assert.equal(state.activeOffsets.at(-1), '192.5px');
+
+  state.sections[0].top = 500;
+  state.sections[1].top = 1200;
+  scroll();
+  assert.equal(state.activeOffsets.at(-1), null);
 });

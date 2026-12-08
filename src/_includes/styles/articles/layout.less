@@ -87,6 +87,14 @@
 .journal-record-rail {
   position: sticky;
   top: calc(@header-h + @space-lg);
+  // Pin a tall rail at the bottom, with enough room above for its current link.
+  top: min(
+    calc(@header-h + @space-lg),
+    max(
+      calc(100dvh - var(--journal-rail-height, 0px)),
+      calc(@header-h + @space-2xs - var(--journal-rail-active-offset, var(--journal-rail-height, 0px)))
+    )
+  );
   align-self: start;
   border: 1px solid @line;
   border-top: 3px solid @teal;
