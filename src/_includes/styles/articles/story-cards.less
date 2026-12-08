@@ -91,7 +91,7 @@
 .journal-persona-header span { color: @steel; font-size: 0.6rem; }
 .journal-persona-header .journal-persona-stats { color: @journal-green; }
 
-.journal-prose .journal-persona-intro > :is(.journal-captioned, .journal-persona-scene) {
+.journal-prose .journal-persona-intro > :is(.journal-captioned, .journal-persona-portrait, .journal-persona-scene) {
   float: none;
   grid-column: 2;
   grid-row: 2;
@@ -113,7 +113,44 @@
 .journal-prose .journal-persona-intro--portrait-left > .journal-captioned { grid-column: 1; }
 .journal-persona-intro--portrait-left > .journal-persona-copy { grid-column: 2; }
 
+.journal-prose .journal-persona-intro--corporate {
+  --persona-accent: #386585;
+  margin-block: @space-lg @space-xl;
+  border-block-start: 3px solid var(--persona-accent);
+  border-radius: @space-xs;
+  background: color-mix(in srgb, @surface 95%, var(--persona-accent));
+
+  .site-theme-dark & { --persona-accent: #8FB2CE; }
+
+  > .journal-persona-header {
+    display: block;
+    margin: 0;
+    padding: 0 0 @space-sm;
+    color: @ink;
+    font: 500 0.95rem/1.45 @font-sans;
+
+    p { margin: 0; }
+
+    strong {
+      color: var(--persona-accent);
+      font-size: 1.3rem;
+      letter-spacing: normal;
+      text-transform: none;
+    }
+  }
+
+  > .journal-persona-copy { align-self: center; }
+
+  .journal-persona-image {
+    display: block;
+    border-width: 1px;
+    border-radius: @space-2xs;
+  }
+}
+
 @media (min-width: 721px) {
+  .journal-persona-intro--corporate { grid-template-columns: minmax(0, 1fr) min(39%, 17rem); }
+
   // Balance the caption with space above the image to keep its center aligned.
   .journal-persona-scene {
     display: grid;
@@ -125,7 +162,7 @@
 
 @media (max-width: 720px) {
   .journal-persona-intro { grid-template-columns: minmax(0, 1fr); padding: @space-md; }
-  .journal-prose .journal-persona-intro > :is(.journal-captioned, .journal-persona-scene) {
+  .journal-prose .journal-persona-intro > :is(.journal-captioned, .journal-persona-portrait, .journal-persona-scene) {
     grid-column: 1;
     grid-row: 2;
     width: min(100%, 22rem);

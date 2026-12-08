@@ -1,3 +1,4 @@
+import MarkdownIt from 'markdown-it';
 import { breadcrumbAncestors, collectionSchema, createMarkdownLibrary, formatDate, headingsFromHtml, isoDate, journalNeighbor, navItemForUrl, orderJournalEntries, rssDate } from './eleventy-helpers.mjs';
 import { createGoogleCodeCommentLibrary, createGoogleCodeProjectLibrary, decodeGoogleCodeEntities } from './google-code-archive.mjs';
 import { createSourceForgeMarkupLibrary, decodeSourceForgeEntities } from './sourceforge-archive.mjs';
@@ -17,6 +18,7 @@ export function createTemplateHelpers(markdown = createMarkdownLibrary()) {
   const googleCodeComments = createGoogleCodeCommentLibrary();
   const googleCodeProjects = createGoogleCodeProjectLibrary();
   const sourceForgeMarkup = createSourceForgeMarkupLibrary();
+  const textMarkdown = new MarkdownIt({ html: false });
 
   register("eq", (left, right) => left === right);
   register("capability", capability);
@@ -58,7 +60,10 @@ export function createTemplateHelpers(markdown = createMarkdownLibrary()) {
   register("googleCodeProject", (value) => googleCodeProjects.render(decodeGoogleCodeEntities(value || "")));
   register("sourceForgeMarkup", (value) => sourceForgeMarkup.render(decodeSourceForgeEntities(value || "")));
 
-  register("markdownInline", (value) => markdown.renderInline(String(value ?? "")));
+  register("markdownInline", (value, { hash } = {}) => {
+    const renderer = hash?.html === false ? textMarkdown : markdown;
+    return renderer.renderInline(String(value ?? ""));
+  });
   register("journalCodeExample", journalCodeExample);
 
   return helpers;

@@ -726,9 +726,11 @@ test("journal banners are optional but require a supported type, header and body
   }
 });
 
-test("journal banner templates preserve custom wording, escape text and have no default disclosure", () => {
+test("journal banners preserve custom wording, render Markdown links and escape raw HTML", () => {
   const template = readFileSync(new URL("../src/_includes/components/journal-banner.hbs", import.meta.url), "utf8");
-  const render = Handlebars.compile(template);
+  const handlebars = Handlebars.create();
+  handlebars.registerHelper(createTemplateHelpers());
+  const render = handlebars.compile(template);
   assert.equal(render({}).trim(), "");
   for (const type of ["note", "info", "tip"]) {
     const html = render({ "banner-type": type, "banner-header": "Before you begin", "banner-body": "Use the staging server." });
@@ -738,8 +740,16 @@ test("journal banner templates preserve custom wording, escape text and have no 
     assert.match(html, /<p>Use the staging server\.<\/p>/);
     assert.doesNotMatch(html, /AI-assisted|Written without AI/i);
   }
-  const html = render({ "banner-type": "info", "banner-header": "<Info> & \"details\"", "banner-body": "<script>alert(1)</script>" });
+  const html = render({
+    "banner-type": "info",
+    "banner-header": "<Info> & \"details\"",
+    "banner-body": "See [my journal entry](/journal/an-entry.html#why-i-wrote-it).\n\n<script>alert(1)</script>",
+  });
   assert.match(html, /&lt;Info&gt; &amp; &quot;details&quot;/);
+  const note = DomUtils.findOne(element => element.name === "p", parseDocument(html).children);
+  const link = DomUtils.findOne(element => element.name === "a", note.children);
+  assert.equal(link.attribs.href, "/journal/an-entry.html#why-i-wrote-it");
+  assert.equal(DomUtils.textContent(note), "See my journal entry.\n\n<script>alert(1)</script>");
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>/);
 });

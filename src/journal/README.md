@@ -119,7 +119,7 @@ banner-body: >-
   This article began as an AI-assisted draft, then was reviewed and edited by me.
 ```
 
-The header is uppercased by CSS, so its original wording stays intact in the Markdown file. Header and body are plain text, not HTML or Markdown. Banners can contain any article-specific notice, not just information about AI use.
+The header is plain text and CSS displays it in uppercase. Use inline Markdown in the body for links and emphasis. HTML tags in the body display as text.
 
 For a diagram that Typora and the website can both render, set `mermaid: true` and use a fenced `mermaid` block. The website loads its local Mermaid renderer only for articles carrying that flag.
 

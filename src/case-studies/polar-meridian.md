@@ -22,7 +22,7 @@ banner-header: "Case Study"
 banner-body: |-
   Welcome to the Case Study series!
 
-  I've spent years trying to make email easier to work with. This time, I wanted to give Simple Java Mail a proper enterprise workout: what would I build around it if every application team in the company depended on the result? Take what is useful for your own setup, and feel free to disagree with my choices. I had a lot of fun writing this article, which kept running away from me. I hope you have fun reading it, too.
+  I've spent [years trying to make email easier to work with](/journal/the-simple-in-simple-java-mail.html). This time, I wanted to give Simple Java Mail a proper [enterprise](/journal/so-lets-discuss-simple-java-mail-10.html#from-convenience-library-to-application-mail-framework) workout: what would I build around it if every application team in the company depended on the result? Take what is useful for your own setup, and feel free to disagree with my choices. I had a lot of fun writing this article, which kept running away from me. I hope you have fun reading it, too.
 ---
 
 <div class="journal-intro">
@@ -99,11 +99,20 @@ Our **Java service handles** 600,000 transactional and operational deliveries, p
 
 There are real examples of this kind of application-mail setup. Retarus describes [BSH bringing about a dozen cloud applications onto one mail platform](https://www.retarus.com/cases/customer-stories/bsh/) and [Solvay sending about 350,000 emails a month from SAP](https://www.retarus.com/cases/customer-stories/solvay/).
 
-<img class="journal-persona-image" src="/assets/journal/articles/polar-meridian/personas/polar-meridian-ravi.jpg" alt="Ravi at his desk, with Java code and a mail-dispatch dashboard on his monitors." width="878" height="878" loading="lazy" decoding="async">
+<figure class="journal-persona-block journal-persona-intro journal-persona-intro--corporate">
+<figcaption class="journal-persona-header">
 
-*Ravi builds the mail service the application teams will share.*
+**Ravi** · Platform team
+
+</figcaption>
+<a class="journal-persona-portrait" href="/assets/journal/articles/polar-meridian/personas/polar-meridian-ravi.jpg"><img class="journal-persona-image" src="/assets/journal/articles/polar-meridian/personas/polar-meridian-ravi.jpg" alt="Ravi at his desk, with Java code and a mail-dispatch dashboard on his monitors." title="Ravi builds the mail service the application teams will share." width="878" height="878" loading="lazy" decoding="async"></a>
+
+<div class="journal-persona-copy">
 
 Ravi is the Java developer building this shared service with Simple Java Mail. He wants application teams to hand over notification requests without each team having to manage SMTP credentials, certificates and send tracking. His workers will construct and send the emails. Let's follow him through the integration, with an order confirmation, a maintenance update and Marketing's newsletter competing for attention.
+
+</div>
+</figure>
 
 ## The setup
 
@@ -146,11 +155,20 @@ The work we're designing sits before and around those SMTP connections. Which ap
 
 ## Everyone’s email is urgent, but Leonie just wants to log in
 
-<img class="journal-persona-image" src="/assets/journal/articles/polar-meridian/personas/polar-meridian-leonie.jpg" alt="Leonie at a distributor's desk, checking her inbox while Polar Meridian's ordering portal waits for a verification code." width="949" height="811" loading="lazy" decoding="async">
+<figure class="journal-persona-block journal-persona-intro journal-persona-intro--corporate">
+<figcaption class="journal-persona-header">
 
-*Leonie has an order ready. First, she needs that login code.*
+**Leonie** · Customer ordering parts for her company
+
+</figcaption>
+<a class="journal-persona-portrait" href="/assets/journal/articles/polar-meridian/personas/polar-meridian-leonie.jpg"><img class="journal-persona-image" src="/assets/journal/articles/polar-meridian/personas/polar-meridian-leonie.jpg" alt="Leonie at a distributor's desk, checking her inbox while Polar Meridian's ordering portal waits for a verification code." title="Leonie has an order ready. First, she needs that login code." width="949" height="811" loading="lazy" decoding="async"></a>
+
+<div class="journal-persona-copy">
 
 Leonie buys replacement parts for one of Polar Meridian's distributors. She's picked out what she needs, but before she can place the order the ordering portal asks for a code from an email. You know the routine: check the inbox, refresh, check the spam folder. Her order is ready; she's waiting on six digits.
+
+</div>
+</figure>
 
 The login code may expire within minutes. Once her order is recorded, its confirmation has more time. Ravi uses that distinction when sorting workloads with the application teams: password resets need prompt attention too, Finance has a statement window, and Marketing can pause its newsletter under pressure. Equipment safety systems do not depend on email arriving before something dangerous happens.
 
@@ -158,7 +176,7 @@ Ravi and the application teams agree on a few traffic classes:
 
 | Workload | What the application needs | What the platform reserves |
 | --- | --- | --- |
-| 2FA confirmation emails, password resets and time-sensitive service notices | Prompt submission and early warning when it slows | Dedicated admission and execution capacity |
+| 2FA confirmation emails, password resets and time-sensitive service notices | Prompt submission and early warning when it slows | A dedicated Dispatcher poll and sending capacity protected from bulk traffic |
 | Orders, invoices and statements | Durable work, traceable outcomes and a completion window | A steady allocation with paced catch-up |
 | Product announcements and digests | Send to current subscribers within a flexible delivery window | A capped allocation that can pause |
 
@@ -168,7 +186,7 @@ For urgent mail, they set a service-level objective (SLO): **99.9% submitted wit
 - **Stop it** at confirmed SMTP acceptance, not delivery to a mailbox.
 - **Count the misses**, including requests still waiting or without confirmed acceptance at the deadline.
 
-Each class gets separate queues, Mailers and workers. The platform assigns the class from application and template rules; a campaign cannot become urgent just because Marketing's release date moved.
+The Dispatcher polls each class separately, and the bulk Mailer runs Marketing's jobs on its own workers. The platform assigns the class from application and template rules, so the newsletter stays in the bulk queue even if Marketing moves the release date.
 
 ## Leonie places her order and Ravi gets to work
 
@@ -212,7 +230,7 @@ flowchart TB
 And in more detail:
 
 ```mermaid
-%%{init: { "sequence": { "mirrorActors": false, "actorMargin": 24, "width": 120, "height": 40, "messageMargin": 24, "diagramMarginX": 8, "diagramMarginY": 8 }, "themeCSS": "rect.actor[name=store] { fill: #E6E8EA; stroke: #757D84; } .actor-line[name=store] { stroke: #757D84; }" } }%%
+%%{init: { "sequence": { "mirrorActors": false, "actorMargin": 24, "width": 120, "height": 40, "messageMargin": 24, "diagramMarginX": 8, "diagramMarginY": 8 }, "themeCSS": "rect.actor[name=store] { fill: var(--strong-surface, #E6E8EA); stroke: var(--steel, #757D84); } .actor-line[name=store] { stroke: var(--steel, #757D84); }" } }%%
 sequenceDiagram
     accTitle: An order confirmation and its attempt record
     accDescr: The ordering portal's backend queues an order-confirmation email job from its outbox. The dispatcher claims a due job, checks permissions and prepares its final message. It retains the exact EML and envelope with a new attempt Message-ID before submitting those bytes to SMTP, then records the result.
@@ -292,7 +310,7 @@ ComposedMail composeOrderConfirmation(
 
 *Turn Leonie's stored order request into a confirmation, with its Mailer and content-retention choice.*
 
-The application's `ComposedMail` carries the SJM Email and Mailer alongside the Dispatcher-only limit group and retention choice. Here is how `MessagePreparation.compose(job)` calls that helper for an order-confirmation job. `orderConfirmations` loads saved confirmation requests; `orderConfirmationComposer` contains the helper above. This European deployment selects `orderConfirmationMailer` and the `"eu-application-mail"` limit group:
+`MessagePreparation.compose(job)` loads Leonie's saved order and passes it to the composer. In Europe, `orderConfirmationMailer` is the urgent Mailer, so her confirmation uses the same workers and relays as her login code. The Dispatcher charges the confirmation to `ROUTINE` and the login code to `URGENT` within the `"eu-application-mail"` quota group.
 
 ```java
 @Override
@@ -439,11 +457,20 @@ The shares must fit the service's agreed allocation, accounting for other sender
 
 ### Size workers for the busy periods
 
-<img class="journal-persona-image" src="/assets/journal/articles/polar-meridian/personas/polar-meridian-noor.jpg" alt="Noor discussing relay capacity and connection counts with a colleague." width="878" height="878" loading="lazy" decoding="async">
+<figure class="journal-persona-block journal-persona-intro journal-persona-intro--corporate">
+<figcaption class="journal-persona-header">
 
-*Noor checks whether the relays can handle another replica.*
+**Noor** · Site reliability engineer
+
+</figcaption>
+<a class="journal-persona-portrait" href="/assets/journal/articles/polar-meridian/personas/polar-meridian-noor.jpg"><img class="journal-persona-image" src="/assets/journal/articles/polar-meridian/personas/polar-meridian-noor.jpg" alt="Noor discussing relay capacity and connection counts with a colleague." title="Noor checks whether the relays can handle another replica." width="878" height="878" loading="lazy" decoding="async"></a>
+
+<div class="journal-persona-copy">
 
 Noor, one of the regional Site Reliability Engineers, reviews the worker and pool limits with Ravi: how many more SMTP connections could another instance of the dispatcher service open, and can the relays handle them? Connection-pool limits apply per instance, so Noor needs to add them up and check whether the existing relays can handle that many connections.
+
+</div>
+</figure>
 
 Their load tests include the small order confirmation and the larger, signed and encrypted maintenance update. For an urgent peak in this region, suppose they need 100 submissions per second and a connection is occupied for an average of 0.2 seconds per message:
 
@@ -456,24 +483,24 @@ Their load tests include the small order confirmation and the larger, signed and
 
 *Another replica multiplies the connection allowance, even when its configuration stays the same.*
 
-The first line estimates demand; the others show configured ceilings per relay pool. Worker limits may keep actual use lower, while idle connections still count against server limits. Ravi and Noor agree budgets with the messaging team across all workloads and replicas. Pool settings apply locally, so Ravi's dispatcher service must also enforce the shared rate and deployment limits.
+Twenty busy connections is their estimate of demand. Forty and eighty are ceilings for one relay, including any connections sitting idle. Noor checks with the messaging team that either European relay could carry the urgent peak on its own. Ravi budgets the region's shared allowance in the [Dispatcher's database](#getting-mail-jobs-to-share-not-compete) and can [pace an individual Mailer](/sending-and-execution.html#section-sending-limits) if it also needs a local limit.
 
 ### Leave most of the queue in the database
 
-Each replica has two urgent Mailers, one per approved relay, and a separate bulk Mailer. Order confirmations and maintenance updates have their own allocations; we'll show urgent and bulk here:
+Noor counts the sending workers once per European replica. The urgent Mailer's workers normally connect to the primary relay, EU-A, and can use the backup, EU-B, during an outage. Marketing has its own bulk Mailer.
 
 ```text
-Per replica:
-  urgent A:  5 workers + 10 waiting slots
-  urgent B:  5 workers + 10 waiting slots
-  bulk:      2 workers + 20 waiting slots
+Per European replica:
+  urgent Mailer:  10 workers + 20 waiting slots
+  EU-B backup:    supplies connections to those workers
+  bulk Mailer:     2 workers + 20 waiting slots
 
 Four replicas:
   urgent:   40 workers + 80 waiting slots in total
   bulk:      8 workers + 80 waiting slots in total
 ```
 
-*Bulk mail gets its own waiting space; it cannot fill the urgent Mailers' queues.*
+*Even a full newsletter queue leaves the portal's waiting slots available for its own jobs.*
 
 The worker and queue limits need load testing. A [bounded async queue](/sending-and-execution.html#section-async-queue) counts waiting tasks, so the platform also limits request size and concurrent preparation to control memory use.
 
@@ -481,9 +508,27 @@ Unlike [Staple & Sons' single queue](/case-studies/staple-and-sons.html#the-disp
 
 ## Ravi puts the onboarding agreements into code
 
-The sending permissions and message protection are already handled during preparation. Ravi now puts the agreed TLS checks and send timeouts on reusable Mailers for each region, traffic class and permitted sending identity. The `mail` factory supplies Mailer builders, and Ravi fills in hosts and credentials from deployment configuration and secrets. Route-specific values stay out of shared connection defaults; if a value is declared in both places, it must agree. The unreleased 10.0.0 line's default [connection conflict policy](/understanding-configuration.html#connection-conflicts) catches contradictions during construction. That leaves application teams to submit notification requests without access to SMTP credentials or arbitrary Session properties.
+The portal can ask Ravi to send an order confirmation without ever seeing the password for EU-A. His regional workers supply each Mailer with the host and credentials approved for its sending identity. Ravi keeps those values out of the shared defaults because the default [connection conflict policy](/understanding-configuration.html#connection-conflicts) rejects a Mailer if its builder and the loaded configuration explicitly disagree about a connection setting.
 
-Each send gets a fifteen-second budget, with at most two seconds spent claiming a connection, but urgent mail's thirty-second target also has to cover its earlier wait in the application queue:
+Ravi gives the European Mailers the same [locked TLS settings](/configuration.html#section-locked-configuration).
+
+```properties
+simplejavamail.locked.transportstrategy=SMTP_TLS
+simplejavamail.locked.defaults.trustallhosts=false
+simplejavamail.locked.defaults.verifyserveridentity=true
+```
+
+*Both the EU-A and EU-B Mailers must use STARTTLS.*
+
+Ravi's [configuration helper](/assets/journal/articles/polar-meridian/examples/PolarMeridianMailers.java) adds those three properties to `deploymentSources`, the application's `ConfigLoader` for shared defaults, regional settings and secrets. They show up as `platform policy` in the startup log.
+
+```java code-compact
+SimpleJavaMail mail = PolarMeridianMailers.productionFactory(deploymentSources);
+```
+
+Every Mailer Ravi builds from this factory has to verify the relay's certificate and hostname. The Dispatcher still decides who may send the message.
+
+Ravi gives each send fifteen seconds, including up to two seconds to claim a connection. By the time the Dispatcher calls the urgent Mailer, the wait in the application queue has already used up part of the thirty-second target for Leonie's login code.
 
 ```java
 MailerRegularBuilder<?> configuredMailerBuilder(String host, String username, String password) {
@@ -513,25 +558,25 @@ MailerRegularBuilder<?> configuredMailerBuilder(String host, String username, St
 
 *Every Mailer starts with the same transport checks and finite send budget.*
 
-With the issuing CA installed in the worker's trust store, Ravi removes obsolete trust exceptions from deployment configuration so the explicit settings agree with the source values and keep the normal certificate and hostname checks. A conflicting imported connection value stops construction rather than being silently replaced. Managed Angus aborts stuck socket I/O when the [send budget expires](/sending-and-execution.html#section-send-deadlines); a timeout still requires checking whether SMTP accepted the message.
+Ravi installs the issuing CA in the worker's trust store and removes obsolete trust exceptions from the deployment settings. Managed Angus aborts stuck socket I/O when the [send budget expires](/sending-and-execution.html#section-send-deadlines). A timeout during submission can still leave acceptance uncertain.
 
-Ravi records the [SJM factory configuration and its sources](/configuration.html#section-config-snapshot), with secrets redacted:
+At startup, Ravi logs [which settings the factory loaded and where they came from](/configuration.html#section-config-snapshot). SJM redacts the secrets.
 
 ```java code-compact
 log.info("Mail configuration: {}", mail.getConfig().getDiagnostics());
 ```
 
-For example, with shared defaults, regional settings and credentials loaded from three named configuration sources:
+The European worker's log shows settings from all four sources.
 
 ```text code-small code-compact
 09:41:06.218 INFO  Mail configuration: SMTP connection:
+	  simplejavamail.locked.transportstrategy = SMTP_TLS (source: platform policy)
 	  simplejavamail.smtp.password = <redacted> (source: secret store)
 	  simplejavamail.smtp.port = 587 (source: platform defaults)
 	  simplejavamail.smtp.username = mail-service-eu (source: regional deployment)
-	  simplejavamail.transportstrategy = SMTP_TLS (source: platform defaults)
 	Transport security:
-	  simplejavamail.defaults.trustallhosts = false (source: platform defaults)
-	  simplejavamail.defaults.verifyserveridentity = true (source: platform defaults)
+	  simplejavamail.locked.defaults.trustallhosts = false (source: platform policy)
+	  simplejavamail.locked.defaults.verifyserveridentity = true (source: platform policy)
 	Execution and pooling:
 	  simplejavamail.defaults.connectionpool.claimtimeout.millis = 2000 (source: platform defaults)
 	  simplejavamail.defaults.mailsend.timeout = PT15S (source: regional deployment)
@@ -539,9 +584,7 @@ For example, with shared defaults, regional settings and credentials loaded from
 
 *Check which configuration reached the deployment without printing its passwords.*
 
-These are SJM properties loaded into the factory snapshot, not the Dispatcher's quota or retention rules, the later builder settings above, or live connections. The team checks each Mailer's settings too; a new snapshot means replacement Mailers and draining the old ones.
-
-The platform checks permissions and constructs the `Email` itself. [Defaults and overrides](/configuration.html#section-combine-config) help assemble it, but an Email can suppress overrides, so they cannot enforce those permissions by themselves.
+That log shows Ravi what the factory started with. He checks the built Mailers for later builder choices and the Dispatcher for quota and retention rules. If the deployment settings change, he builds replacement Mailers and drains the old ones.
 
 Before using these Mailers with real messages, Ravi also checks the logging configuration. Leonie's login code and the contents of a maintenance update don't belong in a general log search. He adds these entries inside the service's existing `logback.xml` configuration:
 
@@ -554,51 +597,58 @@ Before using these Mailers with real messages, Ravi also checks the logging conf
 
 The Logback settings suppress SJM's TRACE-level message dumps, while the builder keeps [Jakarta Mail debugging](/debugging.html#section-debug-logging) and log-only transport off. Angus's separate JUL protocol tracing stays disabled too. These aren't redaction rules: Ravi's application logs selected IDs, timings and results rather than whole `Email` or `MimeMessage` objects.
 
-We'll add [workload limits](#pools-that-are-allowed-to-share-work) and [the completion observer](#when-the-archive-is-slower-than-smtp) before calling `buildMailer()`.
+Before Ravi builds the Mailers, he sets [the European worker and pool limits](#two-european-relays-one-urgent-queue) and gives the [completion observer its own workers](#when-the-archive-is-slower-than-smtp).
 
-## Pools that are allowed to share work
+<span id="pools-that-are-allowed-to-share-work" aria-hidden="true"></span>
 
-If the messaging team provides one highly available hostname, Ravi uses it. Here, the European Mailers will use two approved, interchangeable urgent-mail endpoints and a separate bulk endpoint:
+## Two European relays, one urgent queue
+
+In Europe, Leonie's login code normally goes through EU-A. The messaging team has approved EU-B to carry the same mail, so if EU-A is offline, Ravi's urgent Mailer can try the backup. Marketing's newsletter goes through a separate bulk Mailer and relay.
 
 ```mermaid
 %%{init: { "flowchart": { "padding": 8 } } }%%
 flowchart TB
-    accTitle: Separate worker queues, shared urgent relay pools
-    accDescr: Within one process, urgent Mailers A and B each have their own five workers and ten waiting slots. Both may borrow from either of two urgent connection pools in a shared cluster. A separate bulk Mailer has two workers and twenty waiting slots and uses only its bulk pool.
-    urgentA["Urgent Mailer A<br/>5 workers · 10 waiting"] --> urgentPools["Urgent cluster<br/>pool A + pool B"]
-    urgentB["Urgent Mailer B<br/>5 workers · 10 waiting"] --> urgentPools
-    bulk["Bulk Mailer<br/>2 workers · 20 waiting"] --> bulkPool["Bulk cluster<br/>one separate pool"]
+    accTitle: Two European relays, one urgent queue
+    accDescr: In each European replica the urgent Mailer has ten workers and twenty waiting slots. It normally connects through EU-A's pool. During a connection failure the same worker can use EU-B's pool. The bulk Mailer has two workers, twenty waiting slots and its own relay pool.
+    urgent["European urgent Mailer<br/>10 workers · 20 waiting"] --> primary["EU-A<br/>Primary pool"]
+    urgent -.->|connection failover| backup["EU-B<br/>Backup pool"]
+    bulk["European bulk Mailer<br/>2 workers · 20 waiting"] --> bulkPool["Bulk relay pool"]
 ```
 
-*The urgent Mailers share access to relay connections; each keeps its own worker queue.*
+*An urgent job keeps its worker when EU-B supplies the connection.*
 
-Dispatchers divide urgent requests between the two Mailers, which share a [cluster key](/sending-and-execution.html#section-clustering). That lets either borrow a connection from either registered urgent pool.
+Ravi checks that EU-B can carry the saved confirmation with the same envelope sender, recipients and message protection as EU-A. He gives the two pools distinct [cluster keys](/sending-and-execution.html#section-clustering). If they shared a key, the load balancer could choose EU-B while EU-A was healthy. Ravi wants EU-B on standby.
 
-Both endpoints must be approved for the same senders and content, with matching transport requirements, so different regional requirements need separate clusters. RelayDesk takes that further: two customers' servers are not interchangeable simply because both speak SMTP.
-
-The three builders below come from `configuredMailerBuilder()` with their approved hosts and credentials. The deployment includes `batch-module` for worker pools and connection pooling:
+With `batch-module` installed, Ravi sets the pool and worker sizes on the three builders he got from `configuredMailerBuilder()`.
 
 ```java
-UUID urgentCluster = randomUUID();
-
 for (MailerRegularBuilder<?> builder : List.of(urgentABuilder, urgentBBuilder)) {
     builder
-        .withAsyncExecutionConfig(builder.getAsyncExecutionConfig().toBuilder()
-            .withThreadPoolSize(5)
-            .withQueueCapacity(10)
-            .rejectWhenFull()
-            .build())
         .withConnectionPoolConfig(builder.getConnectionPoolConfig().toBuilder()
-            .withClusterKey(urgentCluster)
+            .resetClusterKey() // give this European relay a cluster of its own
             .withCoreSize(1) // keep one connection ready per relay pool
             .withMaxSize(10) // per relay pool, in this process
-            .withLoadBalancingStrategy(LoadBalancingStrategy.ROUND_ROBIN)
             .build());
 }
 
+urgentABuilder
+    .withAsyncExecutionConfig(AsyncExecutionConfig.builder()
+        .withThreadPoolSize(10)
+        .withQueueCapacity(20)
+        .rejectWhenFull()
+        .build());
+
+// EU-B's own worker is for direct async calls. Failover uses the urgent Mailer's worker.
+urgentBBuilder
+    .withAsyncExecutionConfig(AsyncExecutionConfig.builder()
+        .withThreadPoolSize(1)
+        .withQueueCapacity(0)
+        .rejectWhenFull()
+        .build());
+
 bulkBuilder
     .withConnectionPoolConfig(bulkBuilder.getConnectionPoolConfig().toBuilder()
-        .withClusterKey(randomUUID())
+        .resetClusterKey()
         .withCoreSize(0) // no connection needs to remain open between bulk runs
         .withMaxSize(2)
         .build())
@@ -609,11 +659,9 @@ bulkBuilder
         .build());
 ```
 
-*Urgent sends can use either approved relay; bulk work cannot borrow their connections.*
+*Each European replica can open up to ten pooled connections to each urgent relay and two to the bulk relay.*
 
-The first pool registration sets the cluster's pool policy, so both urgent builders use the same settings. Clusters are local to one process; reusing their UUID elsewhere shares no sockets or quotas. The dispatcher's database-backed limits still apply across instances, while the messaging team checks the combined demands on its servers.
-
-Discarding a broken connection leaves its pool registered, so round-robin selection continues to choose it even when the endpoint has failed. We'll [rehearse taking a failed endpoint out of service](#noor-takes-a-relay-offline-does-urgent-mail-keep-moving) later.
+Before Ravi builds the Mailers, he needs a way for Support to look up the send that belongs to Leonie's order.
 
 ## What happened to Leonie’s confirmation? Tracing the evidence.
 
@@ -745,21 +793,27 @@ send.getCompletion()
 
 A rejected callback or failed write leaves the request unresolved for investigation. Ravi and Noor tune this shared executor against archive and request-update lag.
 
-With `observationSink` handling the archive and telemetry, Ravi can finish building the urgent and bulk Mailers:
+Now Ravi can put EU-B on standby. Inside his [configuration helper](/assets/journal/articles/polar-meridian/examples/PolarMeridianMailers.java), he builds EU-B's Mailer first, then gives the EU-A builder that backup and the same observer.
 
-```java
-List<Mailer> mailers = new ArrayList<>();
-for (MailerRegularBuilder<?> builder :
-        List.of(urgentABuilder, urgentBBuilder, bulkBuilder)) {
-    mailers.add(builder
-        .withSendHandlers(MailSendHandlers.builder().withResultObserver(observationSink, observationWorkers).build())
-        .buildMailer());
-}
+```java code-compact
+urgentA = urgentABuilder
+    .withFailoverMailer(urgentB, policy)
+    .withSendHandlers(MailSendHandlers.builder()
+        .withResultObserver(observationSink, observationWorkers).build())
+    .buildMailer();
 ```
 
-*Connect every Mailer to the archive before the dispatchers start using it.*
+The Dispatcher calls the helper once at startup. Leonie's order confirmation and her login code both go through `configured.urgent`. Ravi keeps all three Mailers so he can close them when the Dispatcher stops.
 
-Simple Java Mail offers the completion notification to the observation executor before completing the send, without waiting for the callback. Rejections are logged without retry or inline fallback; callback exceptions leave the send result unchanged:
+```java
+PolarMeridianMailers.Mailers configured = PolarMeridianMailers.build(
+    urgentABuilder, urgentBBuilder, bulkBuilder,
+    FailoverPolicy.builder().build(), observationSink, observationWorkers);
+Mailer orderConfirmationMailer = configured.urgent;
+List<Mailer> mailers = configured.all();
+```
+
+Even when a send tries both relays, SJM hands one outcome to the observation executor before completing the send. If the executor turns the callback away, SJM logs the rejection. If the callback itself fails, the original send result still stands.
 
 ```mermaid
 %%{init: { "flowchart": { "padding": 8 } } }%%
@@ -778,16 +832,26 @@ If SMTP accepts Leonie's confirmation just before the process dies or the observ
 
 ## Noor monitors for performance degradation
 
-The archive helps when Leonie asks about a missing confirmation, but Noor wants warning before it gets that far. She combines the recorded send timestamps with the application's earlier queue wait:
+When Leonie's login code takes too long, Noor wants to know where it waited. Did it sit in the urgent Mailer's queue, or did its worker spend the time getting a connection to EU-A? The [send timings](/analyzing-send-results.html#section-send-timings) give her both figures.
 
-| Interval | What it measures |
+```java
+outcome.getDiagnostics().ifPresent(report ->
+    log.debug("scheduling={} connection={}",
+        report.getScheduling().getElapsed(),
+        report.getConnectionAcquisition().getElapsed()));
+```
+
+Noor's dashboard shows all seven stages. Ravi records them from `monitoring.recordAttempt(outcome)` with his [`recordTimings` helper](/assets/journal/articles/polar-meridian/examples/PolarMeridianMailers.java).
+
+| Measurement | What Noor can investigate |
 | --- | --- |
-| `requestedAt` to `readyAt` | Library preparation |
-| `readyAt` to `startedAt` | Waiting for execution, including any admission wait |
-| `startedAt` to `completedAt` | Execution, including connection acquisition, submission and cleanup |
-| Durable application acceptance to confirmed SMTP acceptance | The service target, including the wait before calling Simple Java Mail |
+| Preparation and MIME preparation | Message checks, conversion, signing and encryption |
+| Scheduling | Waiting for local admission or a worker |
+| Sending-limit wait | Local pacing if Ravi has set a sending limit on this Mailer |
+| Connection acquisition | Pool waiting, connection setup and failover |
+| Submission and cleanup | The provider call and releasing its resources |
 
-The charts use intervals only when both timestamps exist, and flag clock anomalies. Rehearsal and the initial archive write happen before SJM's send timestamps; the end-to-end service target includes them. Execution includes more than network latency.
+Suppose both figures look fine and the code still took too long. Noor's thirty-second clock started when the portal saved the request. The Dispatcher may already have spent time waiting for shared quota, rehearsing the message or writing its first archive record before the Mailer saw it.
 
 ### The sends that have not finished yet
 
@@ -805,7 +869,7 @@ mailer.getAsyncQueueSnapshot().ifPresent(queue ->
 
 Snapshots are estimates, unsuitable for deciding whether a send will be admitted. When exporting metrics, count the shared observation queue once per process.
 
-Urgent mail keeps its original thirty-second deadline even when retried; any request without confirmed acceptance when it expires counts as a miss, including failed and unfinished work. This sample alert combines the two urgent Mailers in one replica:
+A switch to EU-B or a later retry uses the same clock. If the relay hasn't confirmed acceptance by the deadline, Noor counts a miss even if the request is still in the queue. Here's what she might see on one European replica.
 
 ```text
 WARN MailServicePressure region=EU replica=eu-worker-2 workload=urgent
@@ -842,11 +906,31 @@ The SREs test alert thresholds under load and run synthetic checks during quiet 
 
 ## Noor takes a relay offline. Does urgent mail keep moving?
 
-Before taking the service on call, Noor rehearses a relay failure with Ravi and the messaging team. They replay Leonie's order-confirmation flow with test recipients while taking SMTP relay A offline. That relay also handles order confirmations, so the test request stays queued with its original ID and age. The platform pauses bulk mail while checking surviving capacity; 2FA test emails can use relay B within its agreed allowance.
+Noor takes EU-A offline. Ravi places a test order like Leonie's, using the messaging team's email address. Noor looks up its confirmation in the connection log. Here's what she can see for a single Dispatcher attempt.
 
-Ravi stops admission to the affected urgent Mailers and replaces them with a new cluster containing only relay B. Already-admitted sends are drained and checked before considering retries. A deployment using one highly available SMTP hostname would leave that failover to the messaging team.
+```text code-small code-compact
+09:42:02.148 INFO SMTP host=smtp-eu-a.polarmeridian.com attempted=true acquired=false elapsed=PT0.04S
+09:42:02.169 INFO SMTP host=smtp-eu-b.polarmeridian.com attempted=true acquired=true elapsed=PT0.02S
+```
 
-In `recordResult()`, Ravi distinguishes a local queue rejection from an attempt that may have reached SMTP:
+*The Mailer couldn't connect to EU-A. It got a connection from EU-B.*
+
+Ravi gets both lines from the send outcome's connection history.
+
+```java
+outcome.getDiagnostics().ifPresent(report ->
+    report.getConnectionHistory().forEach(step ->
+        log.info("SMTP host={} attempted={} acquired={} elapsed={}",
+            Objects.toString(step.getSmtpHost(), "unknown"),
+            step.isConnectionAttempted(), step.isConnectionAcquired(),
+            Objects.toString(step.getElapsed(), "unmeasured"))));
+```
+
+Did EU-B actually accept the confirmation? Noor checks the [submission receipt](/analyzing-send-results.html#section-get-receipt). Ravi compares the EML and envelope captured at EU-B with the copy in the archive. The bytes match, the envelope sender and recipients are the same, and the Dispatcher has charged the order just once.
+
+The [default failover policy](/smtp-connection-failover.html#section-policy) let this send try EU-B as soon as its first connection to EU-A failed. A busy pool or a local sending limit would have kept it waiting on EU-A. Rejected credentials or a failed certificate check would have stopped the send.
+
+If EU-B takes the message and its reply gets lost, Leonie could already have a confirmation on the way. SJM won't send a second copy through another relay. Ravi holds that order for review. His `recordResult()` only puts it back for another try when the Mailer rejected it because its queue was full.
 
 ```java
 if (failure instanceof MailSendRejectedException
@@ -865,9 +949,9 @@ if (failure instanceof MailSendRejectedException
 
 *Only a queue rejection automatically returns the attempted job for another send.*
 
-`QUEUE_FULL` refunds its unused quota. Accepted sends count for twenty-four hours after completion; uncertain attempts stay charged pending investigation. Partial or [unknown acceptance](/analyzing-send-results.html#section-unknown-acceptance) needs receipt evidence before risking a duplicate.
+`QUEUE_FULL` refunds the unused quota. An accepted send counts for twenty-four hours after completion. For partial or [unknown acceptance](/analyzing-send-results.html#section-unknown-acceptance), the charge stays in place while Noor investigates.
 
-Once relay A is available again, the test confirmation gets a new attempt against the same request. Noor checks the alert timing and traces the attempt from its earlier wait through to the relay's acceptance, while Ravi verifies that already-accepted sends weren't retried.
+Noor brings EU-A back. Once the thirty-second recheck interval has passed, Ravi places a second test order. This time EU-A accepts the confirmation. The first order still has one attempt ID, one terminal outcome and exactly one copy at EU-B.
 
 ### A certificate expires instead
 
@@ -923,7 +1007,7 @@ flowchart TB
     dispatcher["Ravi's Dispatcher<br/>urgent · routine · bulk polls<br/>archive before submission"]
     preparation["MessagePreparation<br/>permissions · composition<br/>certificates · final checks"]
     limits["SendLimits<br/>sendingQuotaGroup<br/>+ traffic class"]
-    sjm["Simple Java Mail<br/>Mailers per traffic class<br/>rehearse · protect · send<br/>bounded queues + pools"]
+    sjm["Simple Java Mail<br/>Regional Mailers<br/>rehearse · protect · send<br/>bounded queues + failover"]
     results["Completion workers<br/>observer + result handlers<br/>2 workers · 1000 slots"]
     smtp["Corporate SMTP service<br/>approved urgent + bulk relays"]
     monitoring["Noor's monitoring<br/>queue age · send timings<br/>failures + alerts"]
@@ -952,17 +1036,17 @@ flowchart TB
     class smtp,monitoring infrastructure
 ```
 
-*Prepare, preserve, submit, investigate: retain EML for confirmations and maintenance updates, metadata for every attempt, and give Noor the timings and queue measurements.*
+*Prepare, preserve, submit, investigate: keep the same retained message through an approved relay switch, and give Noor its result, timings and connection history.*
 
 </div>
 
-Expand the complete Dispatcher below, or [download the Java file](/assets/journal/articles/polar-meridian/examples/PolarMeridianDispatcher.java). The [adapter contracts and database code](/assets/journal/articles/polar-meridian/examples/README.md) explain how to connect it to your application.
+Expand the complete Dispatcher below, or [download the Java file](/assets/journal/articles/polar-meridian/examples/PolarMeridianDispatcher.java). The [Mailer configuration helper](/assets/journal/articles/polar-meridian/examples/PolarMeridianMailers.java) supplies the locked factory, backup wiring and timing export; the [adapter contracts and database code](/assets/journal/articles/polar-meridian/examples/README.md) explain how to connect them to your application.
 
 {{> components/journal-code-disclosure (journalCodeExample "polar-meridian/examples/PolarMeridianDispatcher.java") title="Dispatcher"}}
 
 ## Bringing the applications along
 
-So, let's review. With Simple Java Mail providing the [sending](/sending-and-execution.html#section-send-execution), [signing](/security.html#section-sending-smime), [encryption](/security.html#section-sending-smime) and [send-result APIs](/analyzing-send-results.html#section-get-receipt), Ravi has built a shared mail service that keeps urgent messages moving, protects confidential content and gives Noor [queue diagnostics](/debugging.html#section-async-queue) and [send timings](/sending-and-execution.html#section-mail-send-observer) to spot delays and investigate failed sends. To connect another application, its developers go through onboarding with Ravi's team, agreeing on sending permissions, capacity and support contacts before [testing the integration in staging](/debugging.html#section-override-receivers).
+So, let's review. With Simple Java Mail providing the [sending](/sending-and-execution.html#section-send-execution), [connection failover](/smtp-connection-failover.html), [signing](/security.html#section-sending-smime), [encryption](/security.html#section-sending-smime) and [send-result APIs](/analyzing-send-results.html#section-get-receipt), Ravi has built a shared mail service that keeps urgent messages moving, protects confidential content and gives Noor [queue diagnostics](/debugging.html#section-async-queue) and [send timings](/sending-and-execution.html#section-mail-send-observer) to spot delays and investigate failed sends. To connect another application, its developers go through onboarding with Ravi's team, agreeing on sending permissions, capacity and support contacts before [testing the integration in staging](/debugging.html#section-override-receivers).
 
 On her next visit, Leonie gets her login code and order confirmation while Marketing's newsletter is still running.
 
