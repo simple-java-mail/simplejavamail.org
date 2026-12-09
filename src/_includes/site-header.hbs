@@ -13,7 +13,7 @@
       <ul>
         {{#each nav.primary}}
           <li class="{{#if submenu}}nav-has-submenu{{/if}}">
-            <a href="{{href}}" class="{{activeClass href @root.page.url}}"{{#if submenu}} aria-haspopup="true"{{/if}}>
+            <a href="{{href}}" class="{{activeClass href @root.page.url submenu.items}}"{{#if submenu}} aria-haspopup="true"{{/if}}>
               {{label}}{{#if submenu}}<span class="nav-submenu-caret" aria-hidden="true"></span>{{/if}}
             </a>
             {{#if submenu}}
@@ -24,7 +24,7 @@
               <ul id="primary-{{submenu.id}}-submenu" class="primary-submenu" aria-label="{{submenu.label}}">
                 {{#if submenu.items}}
                   {{#each submenu.items}}
-                    <li><a href="{{href}}">{{label}}</a></li>
+                    <li><a href="{{href}}" class="{{activeClass href @root.page.url}}"{{#if (eq href @root.page.url)}} aria-current="page"{{/if}}>{{label}}</a></li>
                   {{/each}}
                 {{else}}
                   {{#each (capabilityGroups @root.capabilities)}}

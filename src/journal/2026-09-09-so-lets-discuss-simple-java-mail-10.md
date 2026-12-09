@@ -84,7 +84,7 @@ A factory could now tell me which SMTP host it had loaded. If that turned out to
 <li>
 <strong class="journal-numbered-card-title"><span class="journal-numbered-card-number" aria-hidden="true"></span>Look outside Java</strong>
 
-I'd usually compared SJM with other Java wrappers and thought it was already a good choice for company-wide mail. My [cross-language SMTP research](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.pdf) put MailKit's protocol coverage, Nodemailer's pooling and Symfony Mailer's failover on the same page.
+I'd usually compared SJM with other Java wrappers and thought it was already a good choice for company-wide mail. My [cross-language SMTP research](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/archive/simple-java-mail-world-class-smtp-research-v1.pdf) put MailKit's protocol coverage, Nodemailer's pooling and Symfony Mailer's failover on the same page.
 
 **I hadn't realised how far SJM still had to go to stand beside those libraries.**
 
@@ -237,7 +237,7 @@ block-beta
 
 ## After the explosion
 
-I [went back over the comparison](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-progress-report.md) and came away thinking version 10 could stand alongside the libraries that raised my expectations.
+I [went back over the comparison](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md) and came away thinking version 10 could stand alongside the libraries that raised my expectations.
 
 Reading my old reply about PIPELINING feels a little strange now. I expected somebody working on the mail transport to make that change one day. It still takes me a moment to get used to the fact that somebody turned out to be me.
 

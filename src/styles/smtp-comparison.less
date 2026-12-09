@@ -1,0 +1,26 @@
+@import "tokens.less";
+@import "../_includes/styles/compare-destinations.less";
+
+.world-hero {
+  padding: clamp(1.25rem, 2.4vw, 2rem) 0 @space-lg;
+  border-bottom: 1px solid @line;
+  background: @surface;
+
+  .shell { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.85fr); align-items: end; gap: @space-xs @space-xl; }
+  .compare-destinations { grid-column: 1 / -1; margin-bottom: @space-xs; }
+  h1 { max-width: 20ch; font-size: clamp(2.6rem, 4.8vw, 4.25rem); line-height: 1.03; }
+  em { color: @teal-deep; font-style: normal; }
+  p { max-width: 48ch; margin: 0 0 @space-xs; color: @steel; font-size: clamp(1rem, 1.5vw, 1.14rem); }
+}
+.world-report { font-size: 0.85rem; }
+
+@import "../_includes/styles/smtp-comparison.less";
+
+@media (max-width: 850px) {
+  .world-hero .shell { grid-template-columns: 1fr; }
+  .world-hero p { max-width: 60ch; margin-top: @space-xs; }
+}
+
+@media (max-width: 680px) {
+  .world-hero h1 { font-size: clamp(2.15rem, 8vw, 3rem); }
+}

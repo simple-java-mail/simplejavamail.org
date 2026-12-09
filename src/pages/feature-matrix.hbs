@@ -10,9 +10,13 @@ description: "Compare Simple Java Mail with Jakarta Mail, Spring Mail, and Apach
     <div id="navigation" class="compatibility-anchor" aria-hidden="true"></div>
     <section class="page-hero compare-hero">
       <div class="shell narrow-shell">
-        <p class="eyebrow">Compare libraries</p>
+        {{> components/compare-destinations}}
         <h1>Compare Java email libraries<br><em>and what they solve.</em></h1>
         <p class="hero-lede">Jakarta Mail, Spring Mail, Commons Email, and Simple Java Mail can all send a message. The real difference is what you still have to build, configure, secure, and maintain yourself.</p>
+        {{> components/compare-banner
+          href="/smtp-libraries-across-languages.html"
+          title="Looking beyond Java?"
+          description="See how Simple Java Mail, MailKit, Nodemailer and other SMTP libraries handle message signing, connection pooling and failed sends."}}
       </div>
     </section>
 
@@ -28,6 +32,17 @@ description: "Compare Simple Java Mail with Jakarta Mail, Spring Mail, and Apach
       </div>
     </section>
 
+    <section id="smtp-capabilities" class="world-stage java-radar ruled-section" data-smtp-comparison aria-labelledby="java-radar-heading">
+      <div class="shell">
+        <header class="section-heading">
+          <h2 id="java-radar-heading">Compare SMTP capabilities</h2>
+          <p>The chart counts capabilities supplied by each stack, including its SMTP provider and first-party mail integrations. The responsibility table below shows what your application needs to wire up.</p>
+        </header>
+        {{> components/smtp-comparison smtpComparison.java}}
+      </div>
+    </section>
+    <script type="module" src="/scripts/smtp-comparison.js"></script>
+
     <section id="responsibility-matrix" class="matrix-section ruled-section">
       <div class="shell wide-shell">
         <header class="section-heading split-heading"><div><p class="eyebrow">Side by side</p><h2>What does each option handle for you?</h2></div><div class="matrix-legend"><span><i class="state built"></i>High-level support</span><span><i class="state helper"></i>Helper / integration</span><span><i class="state owned"></i>Your code handles it</span></div></header>
@@ -42,8 +57,8 @@ description: "Compare Simple Java Mail with Jakarta Mail, Spring Mail, and Apach
               <tr><th>S/MIME signing and encryption</th><td data-state="owned">You add an extension or integration</td><td data-state="owned">You add an integration</td><td data-state="owned">You add an integration</td><td data-state="built">Optional module; send, read, decrypt, per-recipient certificates</td></tr>
               <tr><th>OpenPGP/MIME signing and encryption</th><td data-state="owned">You add an extension or integration</td><td data-state="owned">You add an integration</td><td data-state="owned">You add an integration</td><td data-state="built">Optional module; sign, encrypt, verify, decrypt, multiple recipient keys</td></tr>
               <tr><th>Transport security and OAuth2</th><td data-state="owned">Session properties and authenticators</td><td data-state="helper">Spring configuration plus Jakarta properties</td><td data-state="helper">Host, credentials, and TLS/SSL switches; no OAuth2 in a released version</td><td data-state="built">Named transport strategies, OAuth2, verification, raw-property escape hatch</td></tr>
-              <tr><th>Async results and connection tests</th><td data-state="owned">You build this</td><td data-state="owned">You or your framework builds this</td><td data-state="owned">You build this</td><td data-state="built">Async <code>Future</code> plus sync and async connection tests</td></tr>
-              <tr><th>Connection reuse and bounded batches</th><td data-state="owned">You open, reuse, and close the transport</td><td data-state="owned">You build this</td><td data-state="owned">You build this</td><td data-state="built">Send a batch or run work against one open connection</td></tr>
+              <tr><th>Async results and connection tests</th><td data-state="owned">You build this</td><td data-state="helper"><code>JavaMailSenderImpl.testConnection()</code> checks the connection. Your app handles async results.</td><td data-state="owned">You build this</td><td data-state="built">Async <code>Future</code> plus sync and async connection tests</td></tr>
+              <tr><th>Connection reuse and bounded batches</th><td data-state="owned">You open, reuse, and close the transport</td><td data-state="helper">One <code>send</code> call reuses a connection for the batch. Your code sets the batch size.</td><td data-state="owned">You build this</td><td data-state="built">Send a batch or run work against one open connection</td></tr>
               <tr><th>Pooled and multi-cluster delivery</th><td data-state="owned">You build the pool and routing</td><td data-state="owned">You build the pool and routing</td><td data-state="owned">You build the pool and routing</td><td data-state="built">Pool connections and route through keyed SMTP clusters</td></tr>
               <tr><th>Authenticated SOCKS</th><td data-state="owned">You add the network integration</td><td data-state="owned">You add the network integration</td><td data-state="owned">You add the network integration</td><td data-state="built">Optional authenticated SOCKS module</td></tr>
               <tr><th>EML, MimeMessage, and Outlook conversion</th><td data-state="helper"><code>MimeMessage</code> is the object you work with</td><td data-state="helper">Direct access to <code>MimeMessage</code></td><td data-state="owned">You add conversion support</td><td data-state="built">Read and write EML, convert <code>MimeMessage</code>, optional Outlook MSG</td></tr>
@@ -74,7 +89,7 @@ description: "Compare Simple Java Mail with Jakarta Mail, Spring Mail, and Apach
           </article>
           <article>
             <div class="dependency-name"><span>Small wrapper</span><h3>Commons Email</h3></div>
-            <ul class="dependency-parts" aria-label="Commons Email dependencies"><li class="dependency-base">Jakarta Mail / Angus</li><li class="dependency-focus">Commons Email</li></ul>
+            <ul class="dependency-parts" aria-label="Commons Email dependencies"><li class="dependency-base">Jakarta Mail reference implementation</li><li class="dependency-focus">Commons Email</li></ul>
             <p>Commons Email is small because it does less. It adds message classes on top of Jakarta Mail; your application still handles most security and delivery work.</p>
           </article>
           <article class="dependency-primary">

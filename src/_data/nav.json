@@ -37,7 +37,16 @@
     },
     {
       "label": "Compare",
-      "href": "/feature-matrix.html"
+      "href": "/feature-matrix.html",
+      "submenu": {
+        "id": "compare",
+        "label": "Library comparisons",
+        "toggleLabel": "library comparisons",
+        "items": [
+          { "label": "Java libraries", "href": "/feature-matrix.html" },
+          { "label": "Across languages", "href": "/smtp-libraries-across-languages.html" }
+        ]
+      }
     }
   ],
   "utility": {
@@ -90,9 +99,14 @@
           ]
         },
         {
-          "title": "Compare libraries",
+          "title": "Compare Java libraries",
           "url": "/feature-matrix.html",
           "description": "Compare what each API handles."
+        },
+        {
+          "title": "Compare across languages",
+          "url": "/smtp-libraries-across-languages.html",
+          "description": "Compare SMTP libraries for Java, C#, JavaScript, PHP, Python, Ruby, Rust and Go."
         }
       ]
     },

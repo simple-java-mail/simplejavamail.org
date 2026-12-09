@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { before, test } from "node:test";
+import Eleventy from "@11ty/eleventy";
+import { DomUtils, parseDocument } from "htmlparser2";
+
+const world = "/smtp-libraries-across-languages.html";
+const java = "/feature-matrix.html";
+const researchPdf = "https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research-v2.pdf";
+const pages = new Map();
+const all = (root, predicate) => DomUtils.findAll(predicate, root.children);
+const byId = (root, id) => DomUtils.findOne(element => element.attribs.id === id, root.children);
+const hasClass = (element, name) => element.attribs.class?.split(/\s+/).includes(name);
+
+before(async () => {
+  const site = new Eleventy("src", "dist", { configPath: "eleventy.config.mjs", quietMode: true });
+  for (const page of await site.toJSON()) pages.set(page.url, page.content);
+});
+
+test("both comparison pages are reachable from Compare and the docs directory", () => {
+  for (const route of [java, world]) {
+    const doc = parseDocument(pages.get(route));
+    const compareMenu = byId(doc, "primary-compare-submenu");
+    const topLink = compareMenu.parent.children.find(el => el.name === "a");
+    assert.equal(DomUtils.textContent(topLink).trim(), "Compare");
+    assert.equal(topLink.attribs.href, java);
+    for (const nav of [compareMenu, all(doc, el => hasClass(el, "compare-destinations"))[0]]) {
+      const links = all(nav, el => el.name === "a");
+      assert.deepEqual(links.map(link => link.attribs.href), [java, world]);
+      assert.deepEqual(links.filter(link => link.attribs["aria-current"] === "page").map(link => link.attribs.href), [route]);
+    }
+    const docs = byId(parseDocument(pages.get("/docs.html")), "main-content");
+    assert.ok(all(docs, el => el.name === "a" && el.attribs.href === route).length);
+  }
+});
+
+const peers = [
+  ["mailkit", "MailKit + MimeKit", "C# / .NET"], ["nodemailer", "Nodemailer", "JavaScript / Node.js"],
+  ["symfony", "Symfony Mailer", "PHP"], ["phpmailer", "PHPMailer", "PHP"],
+  ["python", "email + smtplib", "Python"], ["ruby", "Mail + Rails Action Mailer", "Ruby"],
+  ["lettre", "Lettre", "Rust"], ["go-mail", "go-mail", "Go"],
+];
+const libraryIds = ["sjm", ...peers.map(([id]) => id)];
+const byClass = (root, name) => all(root, el => hasClass(el, name));
+const byTag = (root, tag) => all(root, el => el.name === tag);
+const libraryRows = table => byTag(table, "tr").filter(row => row.attribs["data-library"]);
+const libraryId = el => el.attribs["data-library"];
+const textOf = node => DomUtils.textContent(node).replace(/\s+/g, " ").trim();
+
+test("each comparison intro has a whole-card link explaining the other comparison", () => {
+  for (const [from, to, hero] of [[world, java, "world-hero"], [java, world, "compare-hero"]]) {
+    const doc = parseDocument(pages.get(from));
+    const banners = byClass(doc, "compare-banner");
+    assert.equal(banners.length, 1);
+    const [banner] = banners;
+    assert.equal(byClass(byClass(doc, hero)[0], "compare-banner")[0], banner);
+    assert.equal(banner.name, "a");
+    assert.equal(banner.attribs.href, to);
+    assert.equal(byTag(banner, "a").length, 0);
+    const title = byId(banner, banner.attribs["aria-labelledby"]);
+    const description = byId(banner, banner.attribs["aria-describedby"]);
+    assert.ok(title?.name === "h2" && textOf(title));
+    assert.ok(description?.name === "p" && textOf(description));
+  }
+});
+
+const javaPeers = [
+  ["spring-mail", "Spring Mail"], ["commons-email", "Commons Email"],
+  ["sjm", "Simple Java Mail"],
+];
+
+for (const [name, route, baseline, choices, selected] of [
+  ["Cross-language", world, "sjm", peers, ["mailkit", "nodemailer"]],
+  ["Java", java, "angus", javaPeers, javaPeers.map(([id]) => id)],
+]) {
+  const libraryIds = [baseline, ...choices.map(([id]) => id)];
+
+  test(name + " radar legend, traces and score table share their library identities", () => {
+    const doc = parseDocument(pages.get(route));
+    const options = byClass(doc, "world-option");
+    assert.deepEqual(options.map(libraryId), libraryIds.slice(1));
+    assert.deepEqual(options.map(textOf), choices.map(([, name, language]) => language ? name + " " + language : name));
+    const inputs = options.map(option => byTag(option, "input")[0]);
+    assert.ok(inputs.every(input => input.attribs.type === "checkbox"));
+    assert.deepEqual(inputs.map(input => input.attribs.value), libraryIds.slice(1));
+    assert.deepEqual(inputs.filter(input => "checked" in input.attribs).map(input => input.attribs.value), selected);
+    const radars = byClass(doc, "world-radar");
+    assert.equal(radars.length, 1);
+    const traces = byClass(radars[0], "world-trace");
+    const hoverTargets = byClass(radars[0], "world-trace-hit");
+    assert.deepEqual(traces.map(libraryId), libraryIds);
+    const geometry = polygon => [libraryId(polygon), polygon.attribs.points];
+    assert.deepEqual(hoverTargets.map(geometry), traces.map(geometry));
+    assert.deepEqual(byClass(radars[0], "world-reference-trace").map(libraryId), [baseline]);
+    assert.deepEqual(byClass(radars[0], "world-baseline").map(libraryId), [baseline]);
+    assert.deepEqual(byClass(radars[0], "world-tick").map(textOf), ["1", "2", "3"]);
+    const scores = byClass(doc, "world-scores")[0];
+    assert.deepEqual(libraryRows(scores).map(libraryId), libraryIds);
+    assert.deepEqual(byClass(scores, "world-reference-row").map(libraryId), [baseline]);
+    const versions = libraryRows(scores).map(row => byTag(byTag(row, "th")[0], "a")[0]);
+    assert.ok(versions.every(link => link.attribs.href && /\d+\.\d+/.test(textOf(link))));
+  });
+
+  test(name + " radar and stars count only provided tasks", () => {
+    const doc = parseDocument(pages.get(route));
+    const axes = byClass(doc, "world-axis");
+    const spokes = byClass(doc, "world-spoke");
+    assert.equal(spokes.length, 6);
+    assert.deepEqual(axes.map(axis => axis.attribs.href), spokes.map(spoke => "#" + byClass(spoke, "world-checks")[0].attribs.id));
+    const scores = byClass(doc, "world-scores")[0];
+    assert.deepEqual(byTag(byTag(scores, "thead")[0], "th").slice(1).map(textOf), axes.map(textOf));
+    const rows = libraryRows(scores);
+    const points = polygon => polygon.attribs.points.split(/\s+/);
+    const rings = byTag(byClass(doc, "world-grid")[0], "polygon").map(points);
+    assert.equal(rings.length, 3);
+    const traces = byClass(doc, "world-trace").map(points);
+    assert.ok(traces.every(trace => trace.length === spokes.length));
+
+    for (const [axisIndex, spoke] of spokes.entries()) {
+      const table = byClass(spoke, "world-checks")[0];
+      const tasks = byTag(byTag(table, "thead")[0], "th").slice(1).map(textOf);
+      assert.equal(tasks.length, 3);
+      const evidenceRows = libraryRows(table);
+      assert.deepEqual(evidenceRows.map(libraryId), libraryIds);
+      for (const [libraryIndex, row] of evidenceRows.entries()) {
+        const cells = byTag(row, "td");
+        assert.equal(cells.length, tasks.length);
+        for (const [taskIndex, cell] of cells.entries()) {
+          const heading = byClass(cell, "world-check-heading")[0];
+          assert.equal(textOf(byClass(heading, "world-mobile-label")[0]), tasks[taskIndex]);
+          const status = byClass(heading, "world-status");
+          assert.equal(status.length, 1);
+          assert.ok(["Provided", "Handled elsewhere", "Unverified"].includes(textOf(status[0])));
+          const sources = byClass(cell, "world-check-source");
+          assert.ok(sources.length, "Each finding links to evidence");
+          for (const source of sources) {
+            assert.match(source.attribs.href, /^(?:https:\/\/|\/)/);
+            assert.ok(textOf(source), "Each finding names its source");
+          }
+        }
+        const provided = byClass(row, "world-status--provided").length;
+        const open = byClass(row, "world-status--open").length;
+        const score = byClass(rows[libraryIndex], "world-score")[axisIndex];
+        assert.equal(row.attribs.id, table.attribs.id + "-" + libraryIds[libraryIndex]);
+        assert.equal(score.attribs.href, "#" + row.attribs.id);
+        const stars = byClass(score, "world-stars")[0];
+        assert.equal(stars.attribs["aria-hidden"], "true");
+        assert.equal(byTag(stars, "span").map(textOf).join(""), "★".repeat(provided) + "☆".repeat(3 - provided));
+        assert.equal(byClass(stars, "world-star-filled").length, provided);
+        assert.ok(score.attribs["aria-label"].includes(provided + " of 3 checks met"));
+        assert.deepEqual(byTag(score, "small").map(textOf), open ? [open + " unverified"] : []);
+        assert.equal(traces[libraryIndex][axisIndex], provided ? rings[provided - 1][axisIndex] : "0,0");
+      }
+    }
+  });
+}
+
+test("the Java radar links the profiles to the responsibility table and reuses the cross-language checks", () => {
+  const doc = parseDocument(pages.get(java));
+  const sections = byTag(byId(doc, "main-content"), "section").map(section => section.attribs.id);
+  const [profiles, radar, matrix] = ["profiles", "smtp-capabilities", "responsibility-matrix"].map(id => sections.indexOf(id));
+  assert.ok(profiles >= 0 && profiles < radar && radar < matrix);
+  const chart = byId(doc, "smtp-capabilities");
+  assert.equal(byClass(chart, "world-radar").length, 1);
+  assert.equal(textOf(byClass(chart, "world-baseline")[0]), "Jakarta Mail / Angus baseline");
+
+  const worldDoc = parseDocument(pages.get(world));
+  const trace = page => byClass(page, "world-trace").find(polygon => libraryId(polygon) === "sjm").attribs.points;
+  const checks = page => byClass(page, "world-checks").map(table => byTag(byTag(table, "thead")[0], "th").map(textOf));
+  assert.equal(trace(doc), trace(worldDoc));
+  assert.deepEqual(checks(doc), checks(worldDoc));
+});
+
+test("PIPELINING context and worked examples retain their per-library sources outside the scores", () => {
+  const doc = parseDocument(pages.get(world));
+  const commandTables = byClass(doc, "world-protocol");
+  assert.equal(commandTables.length, 1);
+  assert.equal(byClass(byId(doc, "protocol").parent, "world-protocol")[0], commandTables[0]);
+  const commandRows = libraryRows(commandTables[0]);
+  assert.deepEqual(commandRows.map(libraryId), libraryIds);
+  assert.ok(commandRows.every(row => byTag(row, "a").length >= 1));
+  const stories = byClass(doc, "world-story");
+  assert.deepEqual(stories.map(libraryId), libraryIds.slice(1));
+  for (const story of stories) {
+    const situations = byTag(byTag(story, "tbody")[0], "tr");
+    assert.equal(situations.length, 2);
+    assert.ok(situations.every(row => textOf(byTag(row, "th")[0]) && byTag(byClass(row, "world-sources")[0], "a").length));
+  }
+});
+
+test("comparison source links resolve to the published internal docs and anchors", () => {
+  const checked = new Map([world, java].map(route => [route, parseDocument(pages.get(route))]));
+  assert.ok(all(checked.get(world), el => el.name === "a" && el.attribs.href === researchPdf).length, "The comparison links to the GitHub research PDF");
+  for (const route of [world, java]) {
+    const links = byTag(byId(checked.get(route), "main-content"), "a");
+    for (const raw of new Set(links.map(link => link.attribs.href))) {
+      const url = new URL(raw, "https://www.simplejavamail.org" + route);
+      if (url.hostname !== "www.simplejavamail.org") continue;
+      assert.ok(pages.get(url.pathname), raw);
+      if (!url.hash) continue;
+      if (!checked.has(url.pathname)) checked.set(url.pathname, parseDocument(pages.get(url.pathname)));
+      assert.ok(byId(checked.get(url.pathname), decodeURIComponent(url.hash.slice(1))), raw);
+    }
+  }
+});

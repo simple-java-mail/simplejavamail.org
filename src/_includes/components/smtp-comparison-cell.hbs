@@ -1,0 +1,9 @@
+<div class="world-check-heading">
+  <span class="world-mobile-label" aria-hidden="true">{{task}}</span>
+  <span class="world-status world-status--{{evidence.status}}">{{evidence.label}}</span>
+</div>
+<p>{{{markdownInline evidence.explanation html=false}}}</p>
+<div class="world-sources">
+  <a class="world-check-source" href="{{evidence.source}}">{{evidence.component}}</a>
+  {{#each evidence.references}}<a class="world-check-source" href="{{this.url}}">{{label}}</a>{{/each}}
+</div>

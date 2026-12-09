@@ -105,3 +105,16 @@
   .scope-grid { grid-template-columns: 1fr; }
   .scope-grid .eyebrow { grid-column: 1; }
 }
+
+@import "../_includes/styles/compare-destinations.less";
+@import "../_includes/styles/smtp-comparison.less";
+
+.java-radar {
+  padding-top: @space-xl;
+  .section-heading {
+    margin-bottom: @space-md;
+    p { max-width: 70ch; margin-top: @space-xs; color: @steel; }
+  }
+  .world-options { grid-template-columns: 1fr; }
+  .world-option { grid-template: "check name key" / auto minmax(0, 1fr) auto; }
+}

@@ -1,0 +1,59 @@
+---
+layout: "layouts/marketing.hbs"
+permalink: "/smtp-libraries-across-languages.html"
+tags:
+  - "publicPage"
+title: "Simple Java Mail on the world stage"
+style: "smtp-comparison"
+description: "Compare Simple Java Mail with eight SMTP stacks across .NET, Node.js, PHP, Python, Ruby, Rust and Go. Explore six areas of support and the evidence behind each."
+---
+<header class="world-hero">
+  <div class="shell">
+    {{> components/compare-destinations}}
+    <h1>Simple Java Mail <em>on the world stage.</em></h1>
+    <div>
+      <p>How would the libraries you use handle the same send? Compare them with Simple Java Mail on 18 tasks, from building a message to recovering a failed submission.</p>
+      <a class="world-report" href="https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research-v2.pdf">Read the v2 comparison research (PDF)</a>
+    </div>
+    {{> components/compare-banner
+      href="/feature-matrix.html"
+      title="Choosing a Java mail library?"
+      description="See what Jakarta Mail, Spring Mail, Commons Email and Simple Java Mail handle for you and what you’d write yourself."}}
+  </div>
+</header>
+
+<div class="world-stage" data-smtp-comparison>
+  <div class="shell">
+    {{> components/smtp-comparison smtpComparison.world}}
+
+    <section class="world-section world-examples" aria-labelledby="examples">
+      <h2 id="examples">How a send plays out</h2>
+      {{#each smtpComparison.world.peers}}
+        <details class="world-story" id="example-{{id}}" data-library="{{id}}">
+          <summary><span>{{name}} <small>({{ecosystem}})</small></span> <span>{{headline}}</span></summary>
+          <table class="world-table world-situations">
+            <caption class="visually-hidden">{{headline}} with {{label}} and Simple Java Mail</caption>
+            <thead><tr><th scope="col">When this happens</th><th scope="col">How the libraries handle it</th></tr></thead>
+            <tbody>
+              {{#each situations}}
+                <tr>
+                  <th scope="row">{{title}}</th>
+                  <td><p>{{{markdownInline text html=false}}}</p><div class="world-sources">{{#each links}}<a href="{{this.url}}">{{label}}</a>{{/each}}</div></td>
+                </tr>
+              {{/each}}
+            </tbody>
+          </table>
+        </details>
+      {{/each}}
+    </section>
+
+    <aside class="world-method" aria-labelledby="comparison-method">
+      <h2 id="comparison-method">How to read the scores</h2>
+      <p>Each spoke covers three tasks in outbound application mail. A documented API or project-maintained companion earns one point per task. The rows name the component and link to its documentation or release source.</p>
+      <p><strong>Handled elsewhere</strong> means the application, another transport or an external service supplies that step. <strong>Unverified</strong> leaves the question open. The chart counts confirmed coverage, so new evidence can move a point. Throughput needs a separate benchmark.</p>
+      <p class="world-review">Versions checked {{smtpComparison.world.reviewed}}. V2 is the baseline for this comparison and for assessing where SJM could grow next.</p>
+      <p class="world-review"><a href="https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/archive/simple-java-mail-world-class-smtp-research-v1.pdf">Original survey (v1)</a> · <a href="https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md">Development history from the original study to SJM 10</a></p>
+    </aside>
+  </div>
+</div>
+<script type="module" src="/scripts/smtp-comparison.js"></script>

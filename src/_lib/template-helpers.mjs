@@ -27,7 +27,8 @@ export function createTemplateHelpers(markdown = createMarkdownLibrary()) {
   register("guideContext", guideContext);
   register("featuresCompatibility", featuresCompatibility);
   register("year", () => new Date().getFullYear());
-  register("activeClass", (href, current) => href === current ? "is-active" : "");
+  register("activeClass", (href, current, children) =>
+    href === current || (Array.isArray(children) && children.some(item => item.href === current)) ? "is-active" : "");
   register("docsCurrent", (href, currentUrl, parentUrl, groups) => {
     if (href === currentUrl) return "page";
     if (href === parentUrl && !navItemForUrl(groups, currentUrl)) return "true";

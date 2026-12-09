@@ -13,7 +13,7 @@
     "dev:site": "eleventy --config=eleventy.config.mjs --serve",
     "dev:scripts": "tsc -p tsconfig.json --watch --preserveWatchOutput",
     "clean": "rimraf dist",
-    "check": "concurrently --kill-others-on-fail \"eleventy --config=eleventy.config.mjs --dryrun\" \"tsc -p tsconfig.json --noEmit\" \"node --test tests/eleventy-helpers.test.mjs tests/journal-comments.test.mjs tests/article-migration.test.mjs tests/field-guide.test.mjs tests/patterns.test.mjs tests/delivery-reports.test.mjs tests/article-toc.test.mjs tests/search-indexing.test.mjs tests/capabilities.test.mjs tests/documentation-structure.test.mjs\"",
+    "check": "concurrently --kill-others-on-fail \"eleventy --config=eleventy.config.mjs --dryrun\" \"tsc -p tsconfig.json --noEmit\" \"node --test tests/eleventy-helpers.test.mjs tests/journal-comments.test.mjs tests/article-migration.test.mjs tests/field-guide.test.mjs tests/patterns.test.mjs tests/delivery-reports.test.mjs tests/article-toc.test.mjs tests/search-indexing.test.mjs tests/capabilities.test.mjs tests/documentation-structure.test.mjs tests/smtp-comparison.test.mjs\"",
     "check:templates": "eleventy --config=eleventy.config.mjs --dryrun",
     "check:scripts": "tsc -p tsconfig.json --noEmit",
     "check:helpers": "node --test tests/eleventy-helpers.test.mjs tests/journal-comments.test.mjs tests/article-migration.test.mjs tests/field-guide.test.mjs tests/patterns.test.mjs tests/delivery-reports.test.mjs tests/article-toc.test.mjs tests/search-indexing.test.mjs tests/capabilities.test.mjs tests/documentation-structure.test.mjs",

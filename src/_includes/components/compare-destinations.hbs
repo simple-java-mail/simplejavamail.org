@@ -1,0 +1,7 @@
+<nav class="compare-destinations" aria-label="Comparison pages">
+  {{#each nav.primary}}
+    {{#if (eq submenu.id "compare")}}
+      {{#each submenu.items}}<a href="{{href}}"{{#if (eq href @root.page.url)}} aria-current="page"{{/if}}>{{label}}</a>{{/each}}
+    {{/if}}
+  {{/each}}
+</nav>
