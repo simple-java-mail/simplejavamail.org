@@ -14,6 +14,17 @@
 }
 .world-report { font-size: 0.85rem; }
 
+.world-next {
+  max-width: 80ch;
+  margin-top: @space-lg;
+  padding: @space-md;
+  border: 1px solid @line;
+  border-inline-start: 3px solid @teal;
+  background: color-mix(in srgb, @surface 95%, @teal);
+
+  h2 { font-size: clamp(1.25rem, 3vw, 1.65rem); }
+}
+
 @import "../_includes/styles/smtp-comparison.less";
 
 @media (max-width: 850px) {

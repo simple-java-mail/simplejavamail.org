@@ -63,6 +63,21 @@ test("each comparison intro has a whole-card link explaining the other compariso
   }
 });
 
+test("both comparisons link to the homepage journey before Capabilities", () => {
+  const javaDoc = parseDocument(pages.get(java));
+  const worldDoc = parseDocument(pages.get(world));
+  const fit = byClass(javaDoc, "fit-primary")[0];
+  const next = byClass(worldDoc, "world-next")[0];
+  const scoringNotes = byClass(worldDoc, "world-method")[0];
+  assert.equal(next.parent, scoringNotes.parent);
+  const siblings = next.parent.children;
+  assert.ok(siblings.indexOf(next) > siblings.indexOf(scoringNotes));
+  for (const section of [fit, next]) {
+    const actions = byClass(section, "compare-next-links")[0];
+    assert.deepEqual(byTag(actions, "a").map(link => link.attribs.href), ["/#start-small", "/features.html"]);
+  }
+});
+
 const javaPeers = [
   ["spring-mail", "Spring Mail"], ["commons-email", "Commons Email"],
   ["sjm", "Simple Java Mail"],

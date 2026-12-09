@@ -37,6 +37,15 @@
   &:is(:hover, :focus-visible) h2 { text-decoration: underline; text-underline-offset: 0.16em; }
 }
 
+.compare-next-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: @space-xs @space-lg;
+  margin-block-start: @space-md;
+
+  a { font-family: @font-mono; font-size: 0.66rem; font-weight: 600; text-transform: uppercase; }
+}
+
 @media (max-width: 850px) {
   .compare-banner {
     grid-template: "title arrow" auto "description arrow" auto / minmax(0, 1fr) auto;
