@@ -618,6 +618,14 @@
       "summary": "Choose the source address for an SMTP connection."
     },
     {
+      "id": "integration-toolbox",
+      "group": "configure-and-integrate",
+      "subgroup": "application",
+      "label": "Integration Toolbox",
+      "href": "/integration-toolbox.html",
+      "summary": "Hand mail to your own queue and submit claimed jobs in Java or Spring Integration."
+    },
+    {
       "id": "custom-mailer",
       "group": "configure-and-integrate",
       "label": "Custom sending logic",

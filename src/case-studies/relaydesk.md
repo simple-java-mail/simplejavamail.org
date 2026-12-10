@@ -316,6 +316,8 @@ When Sam sizes this route, he budgets RelayDesk's local workers and in-memory qu
 
 [Polar Meridian's Dispatcher](/case-studies/polar-meridian.html#getting-mail-jobs-to-share-not-compete) shows this application layer in more detail. It leaves the durable backlog in a database, divides shared capacity among traffic classes and only hands work to SJM when it is ready to run. RelayDesk applies the same pattern across customer routes instead.
 
+A job runner that has already claimed a reply and selected its customer route can pass that reply to an [Integration Toolbox worker](/integration-toolbox.html#section-send-claimed-job) using the customer's Mailer. RelayDesk's dispatcher also uses the Mailer's async admission result to decide when to stop taking replies for that route.
+
 #### Probe the route before accepting replies
 
 Before admitting work, Sam tests each approved endpoint with an [authenticated probe](/debugging.html#section-smtp-capabilities):

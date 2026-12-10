@@ -35,6 +35,8 @@ description: "Configure and inject Simple Java Mail with Spring Boot 2.7 or 3.x,
         The same checkout service can send test receipts to a local SMTP inbox and use an authenticated relay in production.
         Put the SMTP server, credentials, transport strategy, and defaults in Spring configuration, then inject the same Mailer in both profiles.
       </p>
+      <p>To send a queued email from a Spring Integration flow and receive the SMTP receipt in that flow, wire the
+        <a href="/integration-toolbox.html#section-spring-messaging">Integration Toolbox’s Spring endpoint</a>.</p>
       <p>
 		Spring integration lives in <code class="inline language-text">spring-module</code>. The Spring Boot starter adds that module. It declares Boot,
 		Spring Framework, and SLF4J as provided dependencies, so the application gets their versions from its Boot parent or BOM.

@@ -1,0 +1,288 @@
+---
+layout: "layouts/base.hbs"
+permalink: "/integration-toolbox.html"
+tags:
+  - "publicPage"
+title: "SJM Integration Toolbox"
+navTitle: "Integration Toolbox"
+section: "Build and configure"
+breadcrumbParent: "/sending-and-execution.html"
+description: "Hand mail to your own queue, send claimed jobs in Java or Spring Integration, and retain SMTP submission receipts."
+mermaid: true
+---
+<section><p class="wide">When a shop saves an order, it can record the confirmation it owes the customer in the same database transaction. A worker can pick
+  up that job later, even after the shop has restarted. Use the Toolbox to hand a composed email to your existing queue, or to send a job your application
+  has already claimed. In both cases you choose the queue and what happens to a job after the send.</p></section>
+
+<section class="toc"><ul>
+  <li><a href="#section-hand-off-mail">Hand mail to your queue</a></li>
+  <li><a href="#section-send-claimed-job">Send a claimed job in plain Java</a></li>
+  <li><a href="#section-choose-job-input">Choose what the job contains</a></li>
+  <li><a href="#section-spring-messaging">Use a worker in Spring Integration</a></li>
+  <li><a href="#section-keep-submission-evidence">Use the submission result</a></li>
+  <li><a href="#section-run-outbox">Run the outbox example</a></li>
+</ul></section>
+
+<section class="toolbox-card" aria-labelledby="section-hand-off-mail">
+  <header class="toolbox-card-header">
+    <h2 id="section-hand-off-mail">Hand mail to your queue <a href="#section-hand-off-mail" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Set up the hand-off once and queue email from anywhere in your app.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart TB
+    accTitle: Save a composed email through the SJM producer
+    accDescr: Your application hands an Email to the SJM producer. The producer calls your save function, which writes to your database or broker. The producer returns the save function's result to your application.
+    app["Your application"] --&gt;|Composed email| producer["SJM producer"]:::sjm
+    producer --&gt; save["Your save function"] --&gt; queue[("Your database or broker")]
+    producer -.-&gt;|Save result| app
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">See it in action at
+      <a href="/case-studies/polar-meridian.html#leonie-places-her-order-and-ravi-gets-to-work">Polar Meridian, where the order and confirmation job are saved together</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+    <div class="view">
+      <p>Use <code>producer(...)</code> to bind your save function. In this example, <code>outbox.save(...)</code> stores the email and returns a job ID.</p>
+      <p>The producer calls the save on the current thread. If the callback returns an acknowledgement stage, you get that same stage. If it throws,
+        you get that same exception. Use <code>producerForVoidSave(...)</code> when the save has no return value.</p>
+      <p>When the save runs inside a transaction, the job becomes durable at commit. A job ID or broker acknowledgement concerns the queued job.
+        The worker obtains the SMTP result later. If your queue already accepts the payload you want to send, you can call it directly.</p>
+    </div>
+    <div class="side">
+<pre><code class="language-java">MailIntegration integration = mail.integration();
+MailJobProducer&lt;String&gt; producer = integration.producer(outbox::save);
+String jobId = producer.enqueue(confirmation);
+
+// Alternative when the queue publishes asynchronously
+MailJobProducer&lt;CompletionStage&lt;String&gt;&gt; publisher = integration.producer(broker::publish);
+CompletionStage&lt;String&gt; acknowledgement = publisher.enqueue(confirmation);
+
+// Alternative for a save with no return value
+integration.producerForVoidSave(outbox::append).enqueue(confirmation);</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="toolbox-card" aria-labelledby="section-send-claimed-job">
+  <header class="toolbox-card-header">
+    <h2 id="section-send-claimed-job">Send a claimed job in plain Java
+      <a href="#section-send-claimed-job" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Send a queued order confirmation in one call.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart TB
+    accTitle: Send a job after your application claims it
+    accDescr: Your job runner passes the claimed job to the SJM worker. The worker calls your composer to build the Email, then uses the Mailer to submit it to the relay. The job runner gets the submission receipt or the send failure.
+    runner["Your job runner"] --&gt;|Claimed job| worker["SJM worker and Mailer"]:::sjm
+    worker --&gt;|Asks for an email| composer["Your composer"]
+    worker --&gt;|Submits email| relay["SMTP relay"]
+    worker -.-&gt;|Receipt or exception| runner
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">See it in action in <a href="/patterns/transaction-outbox.html#follow-one-job">the outbox worker that sends a claimed job</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+    <div class="view">
+      <p>Build the worker around the <code>Mailer</code> you already use. Composition and sending run on the calling thread, and a successful send
+        returns a <code>MailSubmissionReceipt</code>. Reuse the Mailer across jobs and close it when your application shuts down.</p>
+      <p>Here the shop queues an order number and a revision. The application loads that revision and renders the confirmation when the worker runs.
+        You can also give the worker a composed <code>Email</code> directly with <code>integration.worker(mailer)</code>.</p>
+    </div>
+    <div class="side">
+<pre><code class="language-java">MailJobWorker&lt;OrderConfirmation&gt; confirmations =
+    integration.worker(mailer, orderEmails::compose);
+
+// The application has claimed this job and recorded the claim.
+MailSubmissionReceipt receipt = confirmations.send(claimedJob.payload());
+outbox.recordReceipt(claimedJob.id(), receipt);</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="toolbox-card" aria-labelledby="section-choose-job-input">
+  <header class="toolbox-card-header">
+    <h2 id="section-choose-job-input">Choose what the job contains
+      <a href="#section-choose-job-input" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Compose when the job runs, or send a signed message exactly as it was saved.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart TB
+    accTitle: Choose a worker based on what you stored in the queue
+    accDescr: An application job, a composed Email or editable EML goes through a worker for ordinary sending. Finalized EML and its explicit envelope go through the exact EML worker, preserving the original message bytes. Both use the configured SJM Mailer.
+    editable["Application job, Email,&lt;br/&gt;or editable EML"] --&gt; worker["SJM worker"]:::sjm
+    finalized["Finalized EML +&lt;br/&gt;explicit envelope"] --&gt; exact["SJM exact EML worker"]:::sjm
+    worker --&gt;|Ordinary send| mailer["SJM Mailer"]:::sjm
+    exact --&gt;|Preserve message bytes| mailer
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">See it in action at
+      <a href="/case-studies/polar-meridian.html#what-happened-to-leonie-s-confirmation-tracing-the-evidence">Polar Meridian, where Ravi sends the exact bytes he archived</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+      <div class="doc-table-wrap" tabindex="0" aria-label="Scrollable table of mail job inputs">
+        <table>
+          <thead><tr><th>Job payload</th><th>Worker</th><th>When it fits</th></tr></thead>
+          <tbody>
+            <tr><td>Order number, template revision or another application job</td><td><code>worker(mailer, composer)</code></td>
+              <td>Compose in the worker with data and templates your application controls.</td></tr>
+            <tr><td>Composed <code>Email</code></td><td><code>worker(mailer)</code></td>
+              <td>The body is ready. The Mailer still applies its ordinary preparation. If you use Java serialization, producer and worker need
+                compatible classes. Read serialized objects only from a trusted source.</td></tr>
+            <tr><td>Editable EML</td><td><code>editableEmlWorker(mailer, eml, edit)</code></td>
+              <td>Import an email for ordinary sending, with an optional edit such as adding a footer.</td></tr>
+            <tr><td>Finalized EML and its delivery envelope</td><td><code>exactEmlWorker(mailer, eml, envelope)</code></td>
+              <td>Submit the same bytes, including any existing signature, using recipients you supply explicitly.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Here <code>InvoiceDraft</code> and <code>SignedInvoice</code> are payload types supplied by the shop. Choose the appropriate worker for the
+        payload you receive. In a queue that carries both kinds, your application can route each job to its worker.</p>
+<pre><code class="language-java">MailJobWorker&lt;InvoiceDraft&gt; drafts = integration.editableEmlWorker(mailer, InvoiceDraft::emlBytes,
+    (job, email) -&gt; email.withPlainText(
+        Objects.toString(email.getPlainText(), "") + "\nQuestions? Reply to billing."));
+
+MailJobWorker&lt;SignedInvoice&gt; signed = integration.exactEmlWorker(mailer, SignedInvoice::emlBytes,
+    (job, envelope) -&gt; envelope.withEnvelopeSender(job.bounceAddress())
+        .withEnvelopeRecipients(job.customerAddress(), job.archiveAddress()));</code></pre>
+      <p>The exact worker requires at least one recipient for each job and takes those addresses from the envelope callback. The archive address stays
+        outside the message headers. Supply outbound-ready EML, because the exact path preserves all its headers and body. See the
+        <a href="/email-conversion.html#section-exact-eml">exact EML rules</a> for delivery options, Mailer configuration and locks.</p>
+  </div>
+</section>
+
+<section class="toolbox-card" aria-labelledby="section-spring-messaging">
+  <header class="toolbox-card-header">
+    <h2 id="section-spring-messaging">Use a worker in Spring Integration
+      <a href="#section-spring-messaging" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Plug the same worker into Spring and get the receipt back in your flow.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart TB
+    accTitle: Connect a Spring Integration flow to the same SJM worker
+    accDescr: The claimedConfirmations channel hands the job to the SJM Spring endpoint. The endpoint calls the mail worker for SMTP submission. Spring sends a successful receipt to smtpReceipts or handles the failure through the flow's error path.
+    input["claimedConfirmations&lt;br/&gt;Spring input channel"] --&gt;|Order confirmation job| endpoint["SJM Spring endpoint&lt;br/&gt;Calls the mail worker"]:::sjm
+    endpoint --&gt;|Receipt| output["smtpReceipts&lt;br/&gt;Spring output channel"]
+    endpoint -.-&gt;|Exception| errors["Spring error handling"]
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">For a runnable Spring Integration example on the receiving side,
+      <a href="/patterns/incoming-feedback.html#follow-one-job">follow a delivery report through the Spring flow</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+    <div class="view">
+      <p>Use SJM’s Spring support and supply <code>spring-integration-core</code> from your application. For a Boot application, the
+        <code>spring-boot-starter-integration</code> starter supplies that runtime. Choose the Spring Integration line that matches the
+        application’s Spring or Boot version. Your existing <code>SimpleJavaMail</code> and <code>Mailer</code> beans can create the same worker.</p>
+      <p>This example assumes your application already has a <code>claimedConfirmations</code> channel and a <code>smtpReceipts</code> channel.
+        A message arriving on the input channel carries an <code>OrderConfirmation</code> payload. Spring sends the worker’s receipt to the output
+        channel, with request headers such as your job ID. An exception follows the flow’s error path, where the original failure and any captured
+        receipt are available. For a synchronous channel, handle the exception at the call site or configure the surrounding flow to route it.</p>
+      <p>Enable Spring Integration for the configuration that declares this bean. Spring Boot’s Integration auto-configuration does that when active.
+        In plain Spring, add <code>@EnableIntegration</code> to the configuration class.</p>
+      <p>The application configures its broker or persistent channel, poller, claim and acknowledgement policies. A poller rollback can make a job
+        visible again. Check the stored submission evidence before a redelivered job is allowed to send.</p>
+    </div>
+    <div class="side">
+<pre><code class="language-java">@Bean
+@ServiceActivator(inputChannel = "claimedConfirmations")
+SpringMailJobEndpoint&lt;OrderConfirmation&gt; sendConfirmation(
+        SimpleJavaMail mail, Mailer mailer, OrderEmails orderEmails) {
+    MailJobWorker&lt;OrderConfirmation&gt; worker =
+        mail.integration().worker(mailer, orderEmails::compose);
+    var endpoint = SpringMailJobEndpoint.forWorker(OrderConfirmation.class, worker);
+    endpoint.setOutputChannelName("smtpReceipts");
+    return endpoint;
+}</code></pre>
+      <p><code>SpringMailJobEndpoint</code> is in <code>org.simplejavamail.springsupport</code>. For bean setup see
+        <a href="/spring.html">Spring integration</a>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="toolbox-card" aria-labelledby="section-keep-submission-evidence">
+  <header class="toolbox-card-header">
+    <h2 id="section-keep-submission-evidence">Use the submission result
+      <a href="#section-keep-submission-evidence" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Know when to retry and when to hold a job for review.</p>
+    <figure class="doc-diagram mermaid wide" data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart LR
+    accTitle: Keep queue, submission and delivery evidence separate
+    accDescr: Your queue can acknowledge the stored job. The SJM Mailer reports what happened at SMTP submission. A later delivery report can describe delivery for particular recipients. Your application uses those facts to decide what to do with the job.
+    queued["Queue&lt;br/&gt;accepts job"] --&gt; app["Your application&lt;br/&gt;decides what to do&lt;br/&gt;with the job"]
+    receipt["SJM reports&lt;br/&gt;SMTP result"]:::sjm --&gt; app
+    delivery["Delivery report&lt;br/&gt;if received"] -.-&gt; app
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">See it in action at
+      <a href="/case-studies/relaydesk.html#retry-the-warehouse-s-copy-not-the-buyer-s">RelayDesk, where the receipt helps Sam retry just the warehouse’s copy</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+      <p>If reading the job’s EML, applying its envelope or composing its email fails, the worker throws <code>MailJobPreparationException</code>
+        with the original cause. Cancelled or interrupted preparation raises <code>CancellationException</code>. In both cases the worker has yet to
+        call the Mailer. Once the Mailer runs, a thrown <code>MailException</code>
+        can carry a <code>MailSubmissionReceipt</code>. Store the result alongside the application job’s ID before making another send decision.</p>
+      <div class="doc-table-wrap" tabindex="0" aria-label="Scrollable table of queue, submission and delivery evidence">
+        <table>
+          <thead><tr><th>Evidence</th><th>What it tells you</th></tr></thead>
+          <tbody>
+            <tr><td>Queue acknowledgement or transaction commit</td><td>The queue accepted the work according to the policy you configured.</td></tr>
+            <tr><td>SMTP submission receipt</td><td>The relay may have accepted all recipients, some recipients or none. A lost final reply can leave acceptance unknown. A cleanup failure can still carry an acceptance receipt.</td></tr>
+            <tr><td>A received delivery status report</td><td>The reporting server’s later account of delivery for the addresses it lists.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Suppose SMTP accepted the message and the worker stopped before recording the receipt. The queue may deliver the job again even though the
+        relay already has the mail. The application’s claim and recovery rules decide whether that job should be held for review. See the
+        <a href="/analyzing-send-results.html#section-retry-decisions">submission retry guidance</a> and
+        <a href="/delivery-reports.html">reading delivery status reports</a>.</p>
+  </div>
+</section>
+
+<section class="toolbox-card" aria-labelledby="section-run-outbox">
+  <header class="toolbox-card-header">
+    <h2 id="section-run-outbox">Run the outbox example
+      <a href="#section-run-outbox" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Run the full outbox in Docker and see what a lost SMTP reply looks like.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 18, "wrappingWidth": 96 } } }%%
+flowchart TB
+    accTitle: Follow a committed job through PostgreSQL, JobRunr and SJM
+    accDescr: The application records a mail job in PostgreSQL. The poller enqueues it in JobRunr. When the application claims it, the SJM worker and Mailer submit the email to the SMTP relay. The application stores the submission evidence in PostgreSQL.
+    outbox[("PostgreSQL&lt;br/&gt;outbox")] --&gt; jobs["JobRunr&lt;br/&gt;runs the job"]
+    jobs --&gt; worker["SJM worker&lt;br/&gt;and Mailer"]:::sjm
+    worker --&gt;|Email| relay["SMTP relay"]
+    worker --&gt;|Send result| store["App saves result"]
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">See it in action in the <a href="/patterns/transaction-outbox.html#start-here">runnable transaction outbox demo</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+      <p>The example saves mail jobs in PostgreSQL and lets JobRunr run them. In the lost-reply scenario, compare the job held for review with the
+        message the relay captured.</p>
+  </div>
+</section>

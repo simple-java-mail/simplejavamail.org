@@ -84,7 +84,7 @@ A factory could now tell me which SMTP host it had loaded. If that turned out to
 <li>
 <strong class="journal-numbered-card-title"><span class="journal-numbered-card-number" aria-hidden="true"></span>Look outside Java</strong>
 
-I'd usually compared SJM with other Java wrappers and thought it was already a good choice for company-wide mail. My [cross-language SMTP research](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/archive/simple-java-mail-world-class-smtp-research-v1.pdf) put MailKit's protocol coverage, Nodemailer's pooling and Symfony Mailer's failover on the same page.
+I'd usually compared SJM with other Java wrappers and thought it was already a good choice for company-wide mail. My [cross-language SMTP research](https://github.com/bbottema/simple-java-mail/blob/4409b6d80ac64946870818cdd64d83ebe441a26d/docs/research/simple-java-mail-world-class-smtp-research.pdf) put MailKit's protocol coverage, Nodemailer's pooling and Symfony Mailer's failover on the same page.
 
 **I hadn't realised how far SJM still had to go to stand beside those libraries.**
 
@@ -126,7 +126,7 @@ I used to be able to explain SJM by showing someone how to build an email and ca
 
 *Enterprise-grade application-mail framework* is quite a mouthful for something called Simple Java Mail, but I think version 10 earns it. I wrote about why the name still fits in [The Simple in Simple Java Mail](/journal/the-simple-in-simple-java-mail.html).
 
-### Where SJM shouldn't grow
+### How far should SJM go?
 
 Writing the case studies helped me work out where I wanted the library's job to end.
 
@@ -136,9 +136,11 @@ Writing the case studies helped me work out where I wanted the library's job to 
 
 I had to draw that line for bounces, too. If the application wanted to flag an address for review, should SJM let it register a handler for each delivery status?
 
-Talking it through with Codex on 16 October, I realised that to a workflow, email is just another kind of message. [Camunda’s email connector](https://docs.camunda.io/docs/components/connectors/out-of-the-box-connectors/email-inbound/) and [Spring Integration’s mail adapters](https://docs.spring.io/spring-integration/reference/mail.html) already bring mail into those workflows. SJM could tell the workflow which address bounced. The application knew what that meant for the customer and what to do next.
+Talking it through with Codex on **16 October**, I realised that email was just another way a message could reach a workflow in something like Camunda or Spring Integration. The application would still decide what to do with it. A **_Mail Adapter_ could connect SJM** to the pipeline. For that particular job, I had SJM provide [structured delivery report](/delivery-reports.html#read-a-notification) it could match to a saved job.
 
-I gave the application a [structured delivery report](/delivery-reports.html#read-a-notification) it could match to a saved job. **I wanted to show people how to put those pieces together** in an example they could run. **That’s how the [Strategic Patterns](/strategic-patterns.html) were born.**
+When I looked at how Spring Mail, Symfony Mailer and Rails Action Mailer worked with queues, I realised there was a middle ground I’d missed. I brought it up with Codex on **9 December** and started thinking about what a mail adapter could make easier. An invoice archive might want the attached PDF for indexing and the original signed email to keep on file. SJM could already give the archive both. What I’d left to each developer was the wiring, and queued sending gave me a place to start. That’s where the [SJM Integration Toolbox](/integration-toolbox.html) came from.
+
+To complete the picture, I wanted to show how all the pieces fit together, how SJM integrates in realistic applications and process orchestrations using common solutions. That's how the [Strategic Patterns](/strategic-patterns.html) were born.
 
 ## Why I changed my mind about send recovery
 
@@ -237,7 +239,7 @@ block-beta
 
 ## After the explosion
 
-I [went back over the comparison](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md) and came away thinking version 10 could stand alongside the libraries that raised my expectations.
+I [went back over the comparison](https://github.com/bbottema/simple-java-mail/blob/744853c6ba5efaf12c2fd2fa0e3197f43d918414/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md) and came away thinking version 10 could stand alongside the libraries that raised my expectations.
 
 Reading my old reply about PIPELINING feels a little strange now. I expected somebody working on the mail transport to make that change one day. It still takes me a moment to get used to the fact that somebody turned out to be me.
 

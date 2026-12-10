@@ -230,6 +230,7 @@ function applyImageBranchLinks(element: HTMLElement, source: string): void {
 }
 
 const diagramSources = new WeakMap<HTMLElement, string>();
+const desktopDiagramLayout = window.matchMedia('(min-width: 1024px)');
 let diagramRendering: Promise<void> = Promise.resolve();
 let nextDiagramId = 0;
 
@@ -400,7 +401,10 @@ async function renderDiagram(mermaid: MermaidApi, element: HTMLElement, source: 
   canvas.setAttribute('aria-hidden', 'true');
   element.append(canvas);
   try {
-    const definition = dark ? darkDiagramSource(source) : source;
+    const layoutSource = desktopDiagramLayout.matches && element.dataset.horizontalOnDesktop !== undefined
+      ? source.replace(/^([ \t]*flowchart[ \t]+)TB\b/m, '$1LR')
+      : source;
+    const definition = dark ? darkDiagramSource(layoutSource) : layoutSource;
     const { svg, bindFunctions } = await mermaid.render(`mermaid-sjm-${++nextDiagramId}`, definition.trim(), canvas);
     if (!canvas.isConnected) return;
     canvas.innerHTML = svg;
@@ -433,9 +437,13 @@ async function renderDiagram(mermaid: MermaidApi, element: HTMLElement, source: 
   }
 }
 
-// Keep existing drawings in place until their replacements are ready.
 export function renderJournalDiagrams(root: ParentNode = document, redraw = false): Promise<void> {
-  const elements = Array.from(root.querySelectorAll<HTMLElement>('.mermaid'));
+  return renderDiagrams(root.querySelectorAll<HTMLElement>('.mermaid'), redraw);
+}
+
+// Keep existing drawings in place until their replacements are ready.
+function renderDiagrams(diagrams: NodeListOf<HTMLElement>, redraw: boolean): Promise<void> {
+  const elements = Array.from(diagrams);
   diagramRendering = diagramRendering.then(async () => {
     const pending = elements.filter(element => element.isConnected && (redraw || element.dataset.processed !== 'true'));
     if (!pending.length) return;
@@ -464,4 +472,7 @@ export function renderJournalDiagrams(root: ParentNode = document, redraw = fals
   return diagramRendering;
 }
 document.addEventListener('site-theme-change', () => { void renderJournalDiagrams(document, true); });
+desktopDiagramLayout.addEventListener('change', () => {
+  void renderDiagrams(document.querySelectorAll<HTMLElement>('.mermaid[data-horizontal-on-desktop]'), true);
+});
 void renderJournalDiagrams();

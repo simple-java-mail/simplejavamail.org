@@ -161,7 +161,7 @@ test("Mermaid defaults and authored styles follow the palette while geometry fol
     '  style B fill:#F6F7F3,stroke:#9AA3A8,color:#37474F',
     '  linkStyle 0 stroke:#087E8B,stroke-width:1.75px,color:#ABCDEF;',
   ].join('\n');
-  const initialize = async (classes, terminalLayout = false) => {
+  const initialize = async (classes, terminalLayout = false, { desktop = false, horizontalOnDesktop = false } = {}) => {
     let configuration;
     let renderedSource;
     let complete;
@@ -170,23 +170,31 @@ test("Mermaid defaults and authored styles follow the palette while geometry fol
       document: {
         documentElement: { classList: { contains: (name) => classes.includes(name) } },
         querySelector: (selector) => selector === ".journal-article-terminal" && !terminalLayout ? null : ({}),
-        querySelectorAll: () => [{ isConnected: true, dataset: {}, textContent: diagram, append: () => {} }],
+        querySelectorAll: () => [{
+          isConnected: true,
+          dataset: horizontalOnDesktop ? { horizontalOnDesktop: "" } : {},
+          textContent: diagram,
+          append: () => {},
+        }],
         createElement: () => ({ isConnected: false, setAttribute: () => {}, remove: () => {} }),
         fonts: { ready: Promise.resolve() }, addEventListener: () => {},
       },
-      window: { mermaid: {
-        initialize: (config) => { configuration = config; },
-        render: async (_id, definition) => {
-          renderedSource = definition;
-          complete();
-          return { svg: "<svg></svg>" };
+      window: {
+        matchMedia: () => ({ matches: desktop, addEventListener: () => {} }),
+        mermaid: {
+          initialize: (config) => { configuration = config; },
+          render: async (_id, definition) => {
+            renderedSource = definition;
+            complete();
+            return { svg: "<svg></svg>" };
+          },
         },
-      } }, console, exports: {},
+      }, console, exports: {},
     });
     await rendered;
     return { ...configuration, renderedSource };
   };
-  const light = await initialize([]);
+  const light = await initialize([], false, { desktop: true });
   const dark = await initialize(["site-theme-dark"]);
   const cyberpunk = await initialize(["site-theme-dark", "journal-theme-cyberpunk"], true);
   const lightTerminal = await initialize([], true);
@@ -195,6 +203,9 @@ test("Mermaid defaults and authored styles follow the palette while geometry fol
   assert.equal(light.themeVariables.primaryBorderColor, "#087E8B");
   assert.equal(dark.themeVariables.primaryBorderColor, "#7BCBD6");
   assert.equal(light.renderedSource, diagram);
+  assert.equal((await initialize([], false, { horizontalOnDesktop: true })).renderedSource, diagram);
+  const wideDark = await initialize(["site-theme-dark"], false, { desktop: true, horizontalOnDesktop: true });
+  assert.equal(wideDark.renderedSource, dark.renderedSource.replace("flowchart TB", "flowchart LR"));
   assert.equal(dark.renderedSource, [
     'flowchart TB',
     '  A["Authored color #DCECF6"] --> B',

@@ -506,6 +506,8 @@ The worker and queue limits need load testing. A [bounded async queue](/sending-
 
 Unlike [Staple & Sons' single queue](/case-studies/staple-and-sons.html#the-dispatcher-in-full), Ravi's separate polls keep urgent work moving when bulk is waiting. His dispatcher's `recordResult()` defers rejected jobs; we'll [fill that in during the relay rehearsal](#noor-takes-a-relay-offline-does-urgent-mail-keep-moving).
 
+An application that already schedules and claims order jobs can give its [Integration Toolbox worker](/integration-toolbox.html#section-send-claimed-job) an order number and revision and have its own composer build the confirmation at send time. Ravi's dispatcher also decides which traffic can use each regional Mailer and how much work to admit.
+
 ## Ravi puts the onboarding agreements into code
 
 The portal can ask Ravi to send an order confirmation without ever seeing the password for EU-A. His regional workers supply each Mailer with the host and credentials approved for its sending identity. Ravi keeps those values out of the shared defaults because the default [connection conflict policy](/understanding-configuration.html#connection-conflicts) rejects a Mailer if its builder and the loaded configuration explicitly disagree about a connection setting.

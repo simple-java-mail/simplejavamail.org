@@ -51,5 +51,6 @@
       {"id": "section-open-connection", "level": 3, "parent": "section-batch-and-clustering"}
     ]
   },
-  "/analyzing-send-results.html": {"contentsBefore": "section-get-receipt"}
+  "/analyzing-send-results.html": {"contentsBefore": "section-get-receipt"},
+  "/integration-toolbox.html": {"contentsBefore": "section-hand-off-mail"}
 }

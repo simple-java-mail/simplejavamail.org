@@ -45,7 +45,7 @@ The example saves a request to send an email in PostgreSQL. An outbox poller fin
 
 JobRunr runs the background work and keeps its job history. Your application still needs to manage the outbox and decide what to do when it can't tell whether mail was accepted. SJM handles the SMTP submission, but that submission can't be part of the database transaction.
 
-The [submission-receipt walkthrough](/analyzing-send-results.html) and [Reading delivery reports](/delivery-reports.html) explain the mail APIs used here.
+The worker uses the [SJM Integration Toolbox](/integration-toolbox.html) to compose and submit the claimed job. The [submission-receipt walkthrough](/analyzing-send-results.html) and [Reading delivery reports](/delivery-reports.html) explain the two kinds of mail evidence the application can save.
 
 <span id="inspect-the-failure-not-just-the-happy-path" aria-hidden="true"></span>
 

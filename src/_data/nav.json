@@ -219,6 +219,11 @@
           "description": "Configure and inject Mailers in Spring and Boot."
         },
         {
+          "title": "Integration Toolbox",
+          "url": "/integration-toolbox.html",
+          "description": "Send jobs from application-owned queues in Java or Spring Integration."
+        },
+        {
           "title": "Command-line interface",
           "url": "/cli.html",
           "description": "Send and inspect SMTP from the command line."

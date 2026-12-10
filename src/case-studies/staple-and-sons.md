@@ -352,6 +352,8 @@ Simple Java Mail reports an [unknown submission result](/analyzing-send-results.
 
 Only `QUEUE_FULL` is automatically retried here. A connection-claim timeout happens after a worker has started and is a different failure. That and other failures go on hold for review.
 
+If your job runner already sets the number of concurrent sends, the [Integration Toolbox worker](/integration-toolbox.html#section-send-claimed-job) can send the claimed invoice and return the receipt to that runner. Staple & Sons' dispatcher below uses the Mailer's async queue to admit work and decide when to stop claiming jobs.
+
 ### The dispatcher, in full
 
 Putting those pieces together, the dispatcher claims messages one at a time, feeds the Mailer until it refuses more work, then leaves the remaining backlog in the database. These methods live alongside `sendArchived()` in their application's `MailDispatcher` class. Its constructor receives the `mail` factory, `outbox`, `archive` and `mailer`:
