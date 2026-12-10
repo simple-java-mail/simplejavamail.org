@@ -16,11 +16,11 @@ export default {
   situations: [
     {
       title: "The warehouse needs the notice after a restart",
-      text: "Call `deliver_later` with a persistent Active Job backend such as Solid Queue. A worker can pick up the saved job after the web process exits. With SJM, your application persists the dispatch request and hands it to a Mailer.",
+      text: "Rails queues the mailer action and its arguments with `deliver_later`. Configure a persistent Active Job backend such as Solid Queue. An SJM worker can likewise compose the notice from a saved job, or send finalized EML with a separately stored envelope.",
       links: [
         { label: "Rails job handoff", url: rails + "message_delivery.rb#L81-L106" },
         { label: "Solid Queue persistence", url: solidQueue },
-        { label: "SJM outbox example", url: "/patterns/transaction-outbox.html" },
+        { label: "SJM worker inputs", url: "/integration-toolbox.html#section-choose-job-input" },
       ],
     },
     {

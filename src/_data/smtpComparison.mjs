@@ -11,7 +11,6 @@ import springMail from "../_lib/smtp-peers/spring-mail.mjs";
 import commonsEmail from "../_lib/smtp-peers/commons-email.mjs";
 import { provided, external } from "../_lib/smtp-peers/evidence.mjs";
 
-const outbox = "/patterns/transaction-outbox.html";
 const uncertain = "/analyzing-send-results.html#section-unknown-acceptance";
 const binaryMimeCheck = "https://github.com/bbottema/simple-java-mail/blob/a77c1c3d94563c43c4bed85ab78433feb2949322/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SmtpContentNegotiationCharacterizationTest.java#L278";
 
@@ -117,7 +116,8 @@ const axes = [
     ],
   },
   {
-    id: "integration", short: "Integration", title: "Application integration",
+    id: "integration", short: "Integrations", title: "Ready-made integrations",
+    note: "Three stars cover a test sender, framework wiring and durable queue hand-off. In the [signed-invoice comparison](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/plans/988-integration-toolbox.md#signed-invoice-comparison), the stock Spring mail handler sent the signed bytes to the buyer listed in the headers. SJM’s worker used a separate envelope to include the archive mailbox and returned the submission receipt to the flow.",
     checks: [
       {
         key: "testSender",
@@ -132,7 +132,10 @@ const axes = [
       {
         key: "durable",
         title: "Hand a send to a durable queue through a first-party integration",
-        sjm: external("Application outbox", "Persist the job and let a dispatcher call SJM after restart. The runnable outbox pattern shows the handoff.", outbox),
+        sjm: provided("SJM Integration Toolbox", "Save the job in your queue. After restart, the worker sends the claimed job and returns the SMTP receipt. Your application controls storage and redelivery.", "/integration-toolbox.html#section-hand-off-mail", [
+          { label: "Spring reply and error paths", url: "/integration-toolbox.html#section-spring-messaging" },
+          { label: "Runnable outbox", url: "/patterns/transaction-outbox.html#follow-one-job" },
+        ]),
       },
     ],
   },
@@ -192,12 +195,12 @@ function buildComparison(reference, peers, selected) {
     };
   });
   const pipelineLibraries = libraries.every(library => library.pipeline) ? libraries : [];
-  const spokes = axes.map(({ id, short, title, checks }, index) => {
+  const spokes = axes.map(({ id, short, title, note, checks }, index) => {
     const end = radarPoint(index, 3 * ringSpacing);
     const label = radarPoint(index, 3 * ringSpacing + 17);
     const anchor = label.x === 0 ? "middle" : label.x < 0 ? "end" : "start";
     return {
-      id, short, title, checks, end, label, anchor,
+      id, short, title, note, checks, end, label, anchor,
       pipelineLibraries: id === "protocol" ? pipelineLibraries : [],
       hitX: { middle: -42, end: -80, start: -4 }[anchor],
       rows: libraries.map(library => ({ library, cells: library.areas[index].cells })),

@@ -44,7 +44,7 @@
 
 <section class="world-section" aria-labelledby="coverage">
   <h2 id="coverage">Coverage at a glance</h2>
-  <p>Each gold star is a check the library meets. Select a score to see the evidence.</p>
+  <p>Each star counts one of the three tasks listed for that area. Two stacks can earn the same stars and leave different work to your application. Select a score to see the evidence.</p>
   <table class="world-table world-scores" aria-labelledby="coverage">
     <thead><tr><th scope="col">Library</th>{{#each spokes}}<th scope="col">{{short}}</th>{{/each}}</tr></thead>
     <tbody>
@@ -78,6 +78,7 @@
   {{#each spokes}}
     <details class="world-spoke">
       <summary>{{title}}</summary>
+      {{#if note}}<p class="world-context">{{{markdownInline note html=false}}}</p>{{/if}}
       <table class="world-table world-checks" id="{{id}}">
         <caption class="visually-hidden">{{title}} checks by library</caption>
         <thead><tr><th scope="col">Library</th>{{#each checks}}<th scope="col">{{title}}</th>{{/each}}</tr></thead>

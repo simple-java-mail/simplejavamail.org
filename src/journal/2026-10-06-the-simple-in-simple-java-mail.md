@@ -184,7 +184,7 @@ That's the Simple Java Mail I wanted enterprise teams to see.
 
 The [Compare libraries page](/feature-matrix.html) asks what work remains in your application when you choose among the Java mail APIs. That is useful, but staying inside that comparison would give me a rather comfortable view of my own project.
 
-The wider SMTP-client research compared nine library stacks across seven language ecosystems. It excluded hosted delivery APIs, inbox protocols and full mail servers: I wanted to compare the software a developer uses to construct and submit an email. The [original research](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/archive/simple-java-mail-world-class-smtp-research-v1.pdf) dates from August 2026; the [progress companion](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md) records what changed afterward.
+The wider SMTP-client research compared nine library stacks across seven language ecosystems. It excluded hosted delivery APIs, inbox protocols and full mail servers: I wanted to compare the software a developer uses to construct and submit an email. The [original research](https://github.com/bbottema/simple-java-mail/blob/4409b6d80ac64946870818cdd64d83ebe441a26d/docs/research/simple-java-mail-world-class-smtp-research.pdf) dates from August 2026; the [progress companion](https://github.com/bbottema/simple-java-mail/blob/744853c6ba5efaf12c2fd2fa0e3197f43d918414/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md) records what changed afterward.
 
 Here is the short version of the challenge those projects set:
 

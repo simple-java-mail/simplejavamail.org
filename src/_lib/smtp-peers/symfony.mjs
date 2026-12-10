@@ -2,7 +2,6 @@ import { provided, external, open } from "./evidence.mjs";
 
 const symfony = "https://symfony.com/doc/8.2/mailer.html";
 const symfonySmtp = "https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/";
-const outbox = "/patterns/transaction-outbox.html";
 const uncertain = "/analyzing-send-results.html#section-unknown-acceptance";
 
 export default {
@@ -15,8 +14,8 @@ export default {
       text: "SJM can give you `UNKNOWN` and flag the duplicate risk. With Symfony Mailer, the application receives a transport exception and can consult the debug trace before deciding what to do with the invoice.",
       links: [{ label: "SJM unknown acceptance", url: uncertain }, { label: "Symfony transport failures", url: symfony + "#handling-sending-failures" }] },
     { title: "The application restarts while the invoice is queued",
-      text: "Symfony Mailer can hand the job to a persistent Messenger transport for a worker to pick up later. With SJM, the application saves the invoice job in its own durable outbox and dispatches it after restart.",
-      links: [{ label: "Symfony Messenger handoff", url: symfony + "#sending-messages-async" }, { label: "SJM outbox example", url: outbox }] },
+      text: "Route Symfony’s `SendEmailMessage` to a persistent Messenger transport. With SJM, connect the producer to your queue or outbox. After the producer exits, an SJM worker can send the saved invoice and return the receipt to your job runner.",
+      links: [{ label: "Symfony Messenger handoff", url: symfony + "#sending-messages-async" }, { label: "SJM Integration Toolbox", url: "/integration-toolbox.html#section-hand-off-mail" }, { label: "Runnable outbox", url: "/patterns/transaction-outbox.html#follow-one-job" }] },
   ],
   evidence: {
     smtpUtf8: provided("Symfony Mailer", "The SMTP transport checks the envelope for a Unicode local part and requests SMTPUTF8.", symfony + "#email-addresses"),

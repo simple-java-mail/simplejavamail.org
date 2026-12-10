@@ -5,7 +5,7 @@ import { DomUtils, parseDocument } from "htmlparser2";
 
 const world = "/smtp-libraries-across-languages.html";
 const java = "/feature-matrix.html";
-const researchPdf = "https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research-v2.pdf";
+const researchPdf = "https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.pdf";
 const pages = new Map();
 const all = (root, predicate) => DomUtils.findAll(predicate, root.children);
 const byId = (root, id) => DomUtils.findOne(element => element.attribs.id === id, root.children);
@@ -121,6 +121,9 @@ for (const [name, route, baseline, choices, selected] of [
     const spokes = byClass(doc, "world-spoke");
     assert.equal(spokes.length, 6);
     assert.deepEqual(axes.map(axis => axis.attribs.href), spokes.map(spoke => "#" + byClass(spoke, "world-checks")[0].attribs.id));
+    const integrations = axes.find(axis => axis.attribs.href === "#integration");
+    assert.equal(textOf(integrations), "Integrations");
+    assert.equal(textOf(byTag(byId(doc, "integration").parent, "summary")[0]), "Ready-made integrations");
     const scores = byClass(doc, "world-scores")[0];
     assert.deepEqual(byTag(byTag(scores, "thead")[0], "th").slice(1).map(textOf), axes.map(textOf));
     const rows = libraryRows(scores);
@@ -185,6 +188,18 @@ test("the Java radar links the profiles to the responsibility table and reuses t
   assert.deepEqual(checks(doc), checks(worldDoc));
 });
 
+test("the Toolbox completes the three integration checks on both comparisons", () => {
+  for (const route of [java, world]) {
+    const doc = parseDocument(pages.get(route));
+    const row = byId(doc, "integration-sjm");
+    const [substitute, framework, durable] = byTag(row, "td");
+    assert.ok([substitute, framework, durable].every(cell => byClass(cell, "world-status--provided").length === 1));
+    const sources = byClass(durable, "world-check-source").map(link => link.attribs.href);
+    assert.ok(sources.includes("/integration-toolbox.html#section-hand-off-mail"));
+    assert.ok(sources.includes("/patterns/transaction-outbox.html#follow-one-job"));
+  }
+});
+
 test("PIPELINING context and worked examples retain their per-library sources outside the scores", () => {
   const doc = parseDocument(pages.get(world));
   const commandTables = byClass(doc, "world-protocol");
@@ -205,6 +220,11 @@ test("PIPELINING context and worked examples retain their per-library sources ou
 test("comparison source links resolve to the published internal docs and anchors", () => {
   const checked = new Map([world, java].map(route => [route, parseDocument(pages.get(route))]));
   assert.ok(all(checked.get(world), el => el.name === "a" && el.attribs.href === researchPdf).length, "The comparison links to the GitHub research PDF");
+  const history = byClass(checked.get(world), "world-method")[0];
+  const historical = byTag(history, "a").map(link => link.attribs.href).filter(href => href.includes("world-class-smtp-"));
+  assert.equal(historical.length, 2);
+  assert.ok(historical.every(href => /\/blob\/[0-9a-f]{40}\/docs\//.test(href)), "Historical links pin the files to Git commits");
+  assert.ok(historical.some(href => href.endsWith(".pdf")) && historical.some(href => href.endsWith(".md")));
   for (const route of [world, java]) {
     const links = byTag(byId(checked.get(route), "main-content"), "a");
     for (const raw of new Set(links.map(link => link.attribs.href))) {
