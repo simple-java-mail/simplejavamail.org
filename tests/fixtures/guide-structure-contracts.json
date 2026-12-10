@@ -17,6 +17,7 @@
       {"id": "configure-relay-tls", "level": 3, "parent": "section-programmatic-api-other"},
       {"id": "configure-async-workers", "level": 3, "parent": "section-programmatic-api-other"},
       {"id": "socket-timeouts", "level": 3, "parent": "section-programmatic-api-other"},
+      {"id": "smtp-pipelining", "level": 3, "parent": "section-programmatic-api-other"},
       {"id": "section-proxy-bridge-ports", "level": 3, "parent": "section-proxy"}
     ]
   },

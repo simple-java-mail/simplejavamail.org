@@ -49,6 +49,7 @@ See <a href="/understanding-configuration.html">Understanding configuration</a> 
       <li><a href="#configure-relay-tls" class="indent">Relay certificate checks</a></li>
       <li><a href="#configure-async-workers" class="indent">Async workers</a></li>
       <li><a href="#socket-timeouts" class="indent">Socket timeouts</a></li>
+      <li><a href="#smtp-pipelining" class="indent">SMTP envelope pipelining</a></li>
       <li><a href="#connection-conflicts" class="indent">Conflicting connection settings</a></li>
       <li><a href="#section-proxy">SOCKS proxies</a></li>
       <li><a href="#section-proxy-bridge-ports" class="indent">Authenticated SOCKS proxy settings</a></li>
@@ -267,7 +268,7 @@ public Mailer inhouseMailer(SimpleJavaMail mail) {
         <tr><td><code>withAsyncExecutionConfig(...)</code></td><td><code>AsyncExecutionConfig</code></td><td>Worker count, keep-alive, waiting queue and admission, or a supplied executor.</td></tr>
         <tr><td><code>withProxyConfig(...)</code></td><td><code>SocksProxyConfig</code></td><td>SOCKS endpoint and credentials.</td></tr>
         <tr><td><code>withSendingLimitsConfig(...)</code></td><td><code>SendingLimitsConfig</code></td><td>Message/recipient rates and shared allowance.</td></tr>
-        <tr><td><code>withConnectionConfig(...)</code></td><td><code>ConnectionConfig</code></td><td>Socket timeouts, local binding, EHLO hostname and legacy content compatibility.</td></tr>
+        <tr><td><code>withConnectionConfig(...)</code></td><td><code>ConnectionConfig</code></td><td>Socket timeouts, local binding, EHLO hostname, envelope pipelining and legacy content compatibility.</td></tr>
         <tr><td><code>withTlsConfig(...)</code></td><td><code>TlsConfig</code></td><td>Trust, hostname checks, SSL factories and optional STARTTLS.</td></tr>
         <tr><td><code>withConnectionConflictPolicy(...)</code></td><td><code>ConnectionConflictPolicy</code></td><td>Advanced handling of conflicting connection declarations.</td></tr>
         <tr><td><code>withValidationConfig(...)</code></td><td><code>ValidationConfig</code></td><td>Address policy, warning behavior and maximum prepared email size.</td></tr>
@@ -481,6 +482,23 @@ mailerBuilder.withConnectionConfig(connection);</code></pre>
             Supplied Sessions and other mail providers keep their own timeout handling.</li>
         </ul>
       </details>
+      <h3 id="smtp-pipelining">SMTP envelope pipelining</h3>
+      <p>On Angus Sessions it creates, Simple Java Mail allows SMTP envelope pipelining by default. Angus groups
+        <code>MAIL FROM</code> and <code>RCPT TO</code> commands only when the relay advertises <code>PIPELINING</code> and the
+        connection can use it. That applies to SMTP, STARTTLS and implicit TLS. Otherwise, Angus sends the commands one at a time.
+        This setting does not change how the message body is sent.</p>
+      <p>To opt out for one Mailer without replacing its other connection choices:</p>
+<pre><code class="language-java">mailerBuilder.withConnectionConfig(mailerBuilder.getConnectionConfig().toBuilder()
+    .withSmtpPipelining(false)
+    .build());</code></pre>
+      <p>Use <code>simplejavamail.smtp.pipelining=false</code> in a properties file or Spring configuration, or
+        <code>--mailer:withSmtpPipelining false</code> in the CLI.</p>
+      <p><code>resetSmtpPipelining()</code> explicitly selects the built-in permission. Use <code>useConfiguredSmtpPipelining()</code>
+        to remove your Java choice and inherit again. A <a href="#section-custom-session">supplied Session</a> keeps its setting
+        or leaves it unset unless you request a change or a configuration lock requires one. The
+        <a href="#connection-conflicts">connection conflict policy</a> and locks still apply.</p>
+      <p><code>mailer.getOperationalConfig().isSmtpPipeliningEnabled()</code> tells you whether pipelining is allowed, not whether
+        a particular message used it.</p>
       <h3 id="more-mailer-choices">When the relay or message needs another setting</h3>
       <ul>
         <li>For machines with multiple interfaces, choose the <a href="#section-local-bind-address">local source address</a>.
@@ -905,6 +923,8 @@ simplejavamail.smtp.port=587
 simplejavamail.smtp.username=username
 simplejavamail.smtp.password=password
 simplejavamail.smtp.clienthostname=orders-service.prod.example.com
+# Allows envelope pipelining on eligible Angus connections created by Simple Java Mail
+simplejavamail.smtp.pipelining=true
 # Opt in only for a verified legacy server and onward delivery route
 simplejavamail.smtp.legacycontentsupport=false
 simplejavamail.smtp.localaddress=203.0.113.10

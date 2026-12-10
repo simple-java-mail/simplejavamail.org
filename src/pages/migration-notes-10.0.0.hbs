@@ -787,6 +787,11 @@ emailBuilder.encryptWithSmime(SmimeEncryptionConfig.builder()
       <code>withReadTimeout(...)</code> and <code>withWriteTimeout(...)</code> inside the same group. Each typed choice affects only its
       operation; within the group, the last setter affecting an operation wins. Mandatory locks remain enforced. See the
       <a href="/configuration.html#socket-timeouts">current timeout guide</a> for inheritance, reset and inspection examples.</p>
+    <h3 id="smtp-pipelining-default">SMTP envelope pipelining is allowed by default</h3>
+    <p>On Angus Sessions created by Simple Java Mail, a relay that advertises PIPELINING can now receive several envelope commands
+      before the client waits for their replies. Most applications need no change. If a relay needs one command at a time even though
+      it advertises PIPELINING, <a href="/configuration.html#smtp-pipelining">turn pipelining off</a> for that Mailer.
+      An untouched caller-supplied Session does not get the new default.</p>
   </div></section>
 
   <a href="#connection-conflicts" id="connection-conflicts" class="section-link h2">&sect;</a>

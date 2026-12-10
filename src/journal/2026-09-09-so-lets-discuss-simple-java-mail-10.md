@@ -106,7 +106,7 @@ Writing the [case studies](/case-studies.html) made me ask what I'd need SJM to 
 | How can I protect the message itself? | Version 10 adds [OpenPGP/MIME signing and encryption](/security.html#section-sending-openpgp) alongside the existing S/MIME and DKIM options. |
 | How much work can I give the Mailer? | [Async queue limits](/sending-and-execution.html#section-async-queue), [sending limits](/sending-and-execution.html#section-sending-limits) and [deadlines](/sending-and-execution.html#section-send-deadlines), alongside the existing connection pools. |
 | Can this server handle the message? | [Connection probes](/debugging.html#section-smtp-capabilities) and submission checks for requirements such as internationalized addresses, message size and [onward TLS](/security.html#section-requiretls). |
-| Can I cut the SMTP round trips? | [Envelope PIPELINING](#the-pipelining-saga) groups `MAIL FROM` and `RCPT TO` commands before waiting for their replies. It works on compatible connections when enabled and advertised by the relay. |
+| Can I cut the SMTP round trips? | [Envelope PIPELINING](#the-pipelining-saga) groups `MAIL FROM` and `RCPT TO` commands before waiting for their replies. It's on by default for connections SJM creates when the relay and transport support it. |
 | Can another relay take over if the primary is down? | [Connection failover](/smtp-connection-failover.html) can select an approved backup before submission starts. Later sends can return to the primary when it recovers. |
 | What is this send doing right now? | [Live progress](/analyzing-send-results.html#section-live-progress) can show a wait for a connection, the current SMTP stage, bytes uploaded when available, or a pause before a retry. |
 | What happened to each recipient? | A [submission receipt](/analyzing-send-results.html#section-get-receipt) distinguishes acceptance, partial acceptance, rejection and uncertainty, with [per-recipient replies](/analyzing-send-results.html#section-recipient-details) when available. |
@@ -201,6 +201,8 @@ I got a chance to test the waters. While locally testing Angus's CHUNKING suppor
 Two quiet months later I [asked about the review](https://github.com/eclipse-ee4j/angus-mail/pull/210#issuecomment-6074912949). The fix went in that morning. While I still had their attention, I thought I'd ask about one more little thing. [SMTP PIPELINING](https://github.com/eclipse-ee4j/angus-mail/issues/213).
 
 When my next patch went through in under two days, I felt ready to open the [larger pull request](https://github.com/eclipse-ee4j/angus-mail/pull/220). Angus merged it, and I'm proud to say envelope PIPELINING is available in Simple Java Mail 10.
+
+You don't need to enable it for connections SJM creates. If you need to keep the commands sequential, [you can opt out](/configuration.html#smtp-pipelining).
 
 ### What landed in Angus
 

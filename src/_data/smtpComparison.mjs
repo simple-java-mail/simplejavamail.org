@@ -142,7 +142,7 @@ const sjm = {
   id: "sjm", name: "Simple Java Mail", ecosystem: "Java", version: "10.0.0",
   release: "/migration-notes-10.0.0.html",
   pipeline: {
-    text: "SJM 10 includes opt-in PIPELINING through Angus. Enable `mail.smtp.pipelining` for SMTP or STARTTLS and the Mailer can group envelope commands before reading their replies when the relay advertises the extension.",
+    text: "Simple Java Mail allows envelope PIPELINING by default on Angus connections it creates. When the relay and connection support it, Angus groups envelope commands before reading their replies. See how to [configure pipelining](/configuration.html#smtp-pipelining).",
     source: "https://github.com/eclipse-ee4j/angus-mail/pull/220",
     label: "Angus implementation",
   },
