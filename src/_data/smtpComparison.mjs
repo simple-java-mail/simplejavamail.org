@@ -123,7 +123,7 @@ const axes = [
   },
   {
     id: "integration", short: "Integrations", title: "Ready-made integrations",
-    note: "Three stars cover a test sender, framework wiring and durable queue hand-off. In the [signed-invoice comparison](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/plans/988-integration-toolbox.md#signed-invoice-comparison), the stock Spring mail handler sent the signed bytes to the buyer listed in the headers. SJM’s worker used a separate envelope to include the archive mailbox and returned the submission receipt to the flow.",
+    note: "The Integration Toolbox gives SJM its third Integrations check. A worker can send a job saved in the application’s queue and return the submission receipt or failure. In the [signed-invoice comparison](https://github.com/bbottema/simple-java-mail/blob/62bfb15034e2b4fa358dbae2ebb3c8a2d656d215/docs/plans/988-integration-toolbox.md#signed-invoice-comparison), the stock Spring mail handler sent the signed bytes to the buyer listed in the headers. SJM’s worker used a separate envelope to include the archive mailbox and returned the receipt to the flow.",
     checks: [
       {
         key: "testSender",
@@ -138,7 +138,7 @@ const axes = [
       {
         key: "durable",
         title: "Hand a send to a durable queue through a first-party integration",
-        sjm: provided("SJM Integration Toolbox", "Save the job in your queue. After restart, the worker sends the claimed job and returns the SMTP receipt. Your application controls storage and redelivery.", "/integration-toolbox.html#section-hand-off-mail", [
+        sjm: provided("SJM Integration Toolbox", "The worker sends a job your application has claimed from durable storage. It returns the SMTP receipt on success and preserves any available receipt on failure. The Spring endpoint passes that result to the flow. Your application controls storage, acknowledgements and redelivery.", "/integration-toolbox.html#section-send-claimed-job", [
           { label: "Spring reply and error paths", url: "/integration-toolbox.html#section-spring-messaging" },
           { label: "Runnable outbox", url: "/patterns/transaction-outbox.html#follow-one-job" },
         ]),

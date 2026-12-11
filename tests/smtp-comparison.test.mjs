@@ -221,7 +221,7 @@ test("the Toolbox completes the three integration checks on both comparisons", (
     const [substitute, framework, durable] = byTag(row, "td");
     assert.ok([substitute, framework, durable].every(cell => byClass(cell, "world-status--provided").length === 1));
     const sources = byClass(durable, "world-check-source").map(link => link.attribs.href);
-    assert.ok(sources.includes("/integration-toolbox.html#section-hand-off-mail"));
+    assert.ok(sources.includes("/integration-toolbox.html#section-send-claimed-job"));
     assert.ok(sources.includes("/patterns/transaction-outbox.html#follow-one-job"));
   }
 });
@@ -264,6 +264,7 @@ test("the release-day growth radars use the comparison axes and count one extra 
   assert.equal(outline.attribs.points, highestPerSpoke.map(({ point }) => `${point.x},${point.y}`).join(" "));
   assert.equal(textOf(byId(angus, "growth-angus-changes")), "SMTP: 1.5 stars to 2.25 stars.");
   assert.match(textOf(byId(sjm, "growth-sjm-changes")), /Recovery: 1 star to 3 stars\./);
+  assert.match(textOf(byId(sjm, "growth-sjm-changes")), /Integrations: 2 stars to 3 stars\./);
 });
 
 test("the PIPELINING score follows the assessed send path, with separate evidence for binary content", () => {
