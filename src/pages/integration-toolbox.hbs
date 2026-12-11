@@ -7,26 +7,75 @@ title: "SJM Integration Toolbox"
 navTitle: "Integration Toolbox"
 section: "Build and configure"
 breadcrumbParent: "/sending-and-execution.html"
-description: "Hand mail to your own queue, send claimed jobs in Java or Spring Integration, and retain SMTP submission receipts."
+description: "Connect your application's queue to the Mailer you already use, in plain Java or Spring Integration."
 mermaid: true
 ---
-<section><p class="wide">When a shop saves an order, it can record the confirmation it owes the customer in the same database transaction. A worker can pick
-  up that job later, even after the shop has restarted. Use the Toolbox to hand a composed email to your existing queue, or to send a job your application
-  has already claimed. In both cases you choose the queue and what happens to a job after the send.</p></section>
+<section>
+  <p class="wide">When a shop issues an invoice, it can save a request to email it later. That request is a <strong><em>job</em></strong>. The shop’s background process
+    decides when to pick it up. With the SJM Integration Toolbox, you define once what “send this invoice” means, then hand each invoice job to that same sending
+    step. SJM calls that step a <strong><em>worker</em></strong>.</p>
+  <p class="wide">Suppose billing needs a private archive copy of a signed invoice email. You tell the worker where to find the signed email and
+    both delivery addresses in each job. Your Mailer submits the email exactly as approved and gives the mail server the addresses separately,
+    so the archive address stays off the customer’s copy. If you allow partial sending and the server accepts the customer’s copy but temporarily refuses the archive
+    copy, the send fails with a receipt that records both outcomes. Billing can retry just the archive copy.</p>
+</section>
 
 <section class="toc"><ul>
-  <li><a href="#section-hand-off-mail">Hand mail to your queue</a></li>
   <li><a href="#section-send-claimed-job">Send a claimed job in plain Java</a></li>
+  <li><a href="#section-hand-off-mail">Hand mail to your queue (optional)</a></li>
   <li><a href="#section-choose-job-input">Choose what the job contains</a></li>
   <li><a href="#section-spring-messaging">Use a worker in Spring Integration</a></li>
   <li><a href="#section-keep-submission-evidence">Use the submission result</a></li>
   <li><a href="#section-run-outbox">Run the outbox example</a></li>
 </ul></section>
 
+<section class="toolbox-card" aria-labelledby="section-send-claimed-job">
+  <header class="toolbox-card-header">
+    <h2 id="section-send-claimed-job">Send a claimed job in plain Java
+      <a href="#section-send-claimed-job" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Once your application picks up an order confirmation, the worker sends it and returns the mail server’s result.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart TB
+    accTitle: Send an order confirmation after the shop picks up the job
+    accDescr: The shop’s background process gives a saved order number and revision to the SJM worker. The worker asks the shop to compose the email and uses the configured Mailer to submit it to the mail server. The shop receives the receipt or failure.
+    runner["Shop’s background process"] --&gt;|Order number and revision| worker["SJM worker and Mailer"]:::sjm
+    worker --&gt;|Asks for the email| composer["Shop’s confirmation builder"]
+    worker --&gt;|Submits the email| relay["Mail server"]
+    worker -.-&gt;|Receipt or failure| runner
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">See it in action in <a href="/patterns/transaction-outbox.html#follow-one-job">the outbox worker that sends a claimed job</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+    <div class="view">
+      <p>For an order confirmation, the shop can save just the order number and revision. The shop supplies the code that turns that revision
+        into an email. Configure the worker with that code and the shop’s Mailer. When the background process <em>claims</em> a job, it takes
+        responsibility for it and passes the order details to the worker.</p>
+      <p>In the example, <code>mail</code> is your configured <code>SimpleJavaMail</code> factory. If the job already contains a composed
+        <code>Email</code>, use <code>integration.worker(mailer)</code>. Composition and sending run on the calling thread. A successful send
+        returns the Mailer’s <code>MailSubmissionReceipt</code>. Reuse the Mailer across jobs and close it when your application shuts down.</p>
+    </div>
+    <div class="side">
+<pre><code class="language-java">MailIntegration integration = mail.integration();
+MailJobWorker&lt;OrderConfirmation&gt; confirmations =
+    integration.worker(mailer, orderEmails::compose);
+
+// Run this for each job the shop claims.
+MailSubmissionReceipt receipt = confirmations.send(claimedJob.payload());
+outbox.recordReceipt(claimedJob.id(), receipt);</code></pre>
+    </div>
+  </div>
+</section>
+
 <section class="toolbox-card" aria-labelledby="section-hand-off-mail">
   <header class="toolbox-card-header">
-    <h2 id="section-hand-off-mail">Hand mail to your queue <a href="#section-hand-off-mail" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
-    <p class="toolbox-benefit">Set up the hand-off once and queue email from anywhere in your app.</p>
+    <h2 id="section-hand-off-mail">Hand mail to your queue (optional) <a href="#section-hand-off-mail" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Use a producer when several parts of your application need the same way to save an email for later.</p>
     <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
       <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
       <span hidden>
@@ -46,15 +95,15 @@ flowchart TB
   </header>
   <div class="toolbox-card-body">
     <div class="view">
-      <p>Use <code>producer(...)</code> to bind your save function. In this example, <code>outbox.save(...)</code> stores the email and returns a job ID.</p>
+      <p>If your queue already accepts the email, call it directly. The optional <em>producer</em> lets callers share your packaging and saving
+        code through one <code>enqueue(...)</code> call. Here <code>outbox.save(...)</code> records the email and returns a job ID.</p>
       <p>The producer calls the save on the current thread. If the callback returns an acknowledgement stage, you get that same stage. If it throws,
         you get that same exception. Use <code>producerForVoidSave(...)</code> when the save has no return value.</p>
-      <p>When the save runs inside a transaction, the job becomes durable at commit. A job ID or broker acknowledgement concerns the queued job.
-        The worker obtains the SMTP result later. If your queue already accepts the payload you want to send, you can call it directly.</p>
+      <p>The shop can save the order and its confirmation job in one database transaction. Once it commits, the job survives a restart.
+        The job ID identifies that saved work. The worker obtains the SMTP result later.</p>
     </div>
     <div class="side">
-<pre><code class="language-java">MailIntegration integration = mail.integration();
-MailJobProducer&lt;String&gt; producer = integration.producer(outbox::save);
+<pre><code class="language-java">MailJobProducer&lt;String&gt; producer = integration.producer(outbox::save);
 String jobId = producer.enqueue(confirmation);
 
 // Alternative when the queue publishes asynchronously
@@ -63,46 +112,6 @@ CompletionStage&lt;String&gt; acknowledgement = publisher.enqueue(confirmation);
 
 // Alternative for a save with no return value
 integration.producerForVoidSave(outbox::append).enqueue(confirmation);</code></pre>
-    </div>
-  </div>
-</section>
-
-<section class="toolbox-card" aria-labelledby="section-send-claimed-job">
-  <header class="toolbox-card-header">
-    <h2 id="section-send-claimed-job">Send a claimed job in plain Java
-      <a href="#section-send-claimed-job" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
-    <p class="toolbox-benefit">Send a queued order confirmation in one call.</p>
-    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
-      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
-      <span hidden>
-%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
-flowchart TB
-    accTitle: Send a job after your application claims it
-    accDescr: Your job runner passes the claimed job to the SJM worker. The worker calls your composer to build the Email, then uses the Mailer to submit it to the relay. The job runner gets the submission receipt or the send failure.
-    runner["Your job runner"] --&gt;|Claimed job| worker["SJM worker and Mailer"]:::sjm
-    worker --&gt;|Asks for an email| composer["Your composer"]
-    worker --&gt;|Submits email| relay["SMTP relay"]
-    worker -.-&gt;|Receipt or exception| runner
-    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
-    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
-      </span>
-    </figure>
-    <p class="toolbox-example">See it in action in <a href="/patterns/transaction-outbox.html#follow-one-job">the outbox worker that sends a claimed job</a>.</p>
-  </header>
-  <div class="toolbox-card-body">
-    <div class="view">
-      <p>Build the worker around the <code>Mailer</code> you already use. Composition and sending run on the calling thread, and a successful send
-        returns a <code>MailSubmissionReceipt</code>. Reuse the Mailer across jobs and close it when your application shuts down.</p>
-      <p>Here the shop queues an order number and a revision. The application loads that revision and renders the confirmation when the worker runs.
-        You can also give the worker a composed <code>Email</code> directly with <code>integration.worker(mailer)</code>.</p>
-    </div>
-    <div class="side">
-<pre><code class="language-java">MailJobWorker&lt;OrderConfirmation&gt; confirmations =
-    integration.worker(mailer, orderEmails::compose);
-
-// The application has claimed this job and recorded the claim.
-MailSubmissionReceipt receipt = confirmations.send(claimedJob.payload());
-outbox.recordReceipt(claimedJob.id(), receipt);</code></pre>
     </div>
   </div>
 </section>
