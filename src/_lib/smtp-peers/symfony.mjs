@@ -8,7 +8,7 @@ export default {
   id: "symfony", name: "Symfony Mailer", shortName: "Symfony Mailer", ecosystem: "PHP", version: "8.2.0",
   release: "https://github.com/symfony/mailer/tree/v8.2.0",
   headline: "One invoice, two ways a send can fail",
-  pipeline: { text: "Symfony’s SMTP transport reads each command reply before issuing the next envelope command.", source: symfonySmtp + "SmtpTransport.php#L199-L225" },
+  pipeline: { status: "external", text: "Symfony’s SMTP transport reads each command reply before issuing the next envelope command.", source: symfonySmtp + "SmtpTransport.php#L199-L225" },
   situations: [
     { title: "The relay takes the invoice and its final reply gets lost",
       text: "SJM can give you `UNKNOWN` and flag the duplicate risk. With Symfony Mailer, the application receives a transport exception and can consult the debug trace before deciding what to do with the invoice.",
@@ -18,6 +18,12 @@ export default {
       links: [{ label: "Symfony Messenger handoff", url: symfony + "#sending-messages-async" }, { label: "SJM Integration Toolbox", url: "/integration-toolbox.html#section-hand-off-mail" }, { label: "Runnable outbox", url: "/patterns/transaction-outbox.html#follow-one-job" }] },
   ],
   evidence: {
+    requireTls: provided("Symfony ESMTP transport", "Set require_tls on the SMTP DSN, or use smtps for TLS from connection setup.", symfonySmtp + "EsmtpTransportFactory.php#L31-L40"),
+    verifyIdentity: provided("Symfony PHP stream", "Symfony leaves PHP’s certificate and peer-name checks on by default. verify_peer=0 explicitly disables both.", symfonySmtp + "EsmtpTransportFactory.php#L51-L65", [{ label: "PHP SSL stream defaults", url: "https://www.php.net/manual/en/context.ssl.php" }]),
+    pinSet: external("PHP certificate fingerprint", "The peer_fingerprint option checks a certificate digest. Overlapping SPKI hashes that survive certificate reissuance need a different TLS policy.", symfonySmtp + "EsmtpTransportFactory.php#L55-L65", [{ label: "PHP fingerprint semantics", url: "https://www.php.net/manual/en/context.ssl.php" }]),
+    capabilities: provided("Symfony ESMTP transport", "A transport subclass can read negotiated capabilities through protected getCapabilities. A dedicated connection can also return the EHLO reply through executeCommand.", symfonySmtp + "EsmtpTransport.php#L148-L165"),
+    tryEnvelope: external("Application envelope exchange", "The named sender and recipient operations are private to the submission path. A separate envelope check must drive commands and reset the transaction.", symfonySmtp + "SmtpTransport.php#L263-L275"),
+    customCommand: provided("Symfony SMTP transport", "executeCommand writes a command on the open transport, checks the expected reply codes and returns the full reply.", symfonySmtp + "SmtpTransport.php#L193-L206"),
     smtpUtf8: provided("Symfony Mailer", "The SMTP transport checks the envelope for a Unicode local part and requests SMTPUTF8.", symfony + "#email-addresses"),
     dsn: external("Symfony SMTP transport", "The standard transport builds its MAIL and RCPT commands without delivery-notification parameters. Adding them requires a transport extension.", symfonySmtp + "SmtpTransport.php"),
     binaryMime: external("Symfony SMTP transport", "The checked transport writes the encoded message through DATA. This binary transfer mode would need another transport.", symfonySmtp + "SmtpTransport.php"),

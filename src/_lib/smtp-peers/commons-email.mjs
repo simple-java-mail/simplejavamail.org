@@ -1,4 +1,4 @@
-import { provided, external } from "./evidence.mjs";
+import { provided, external, optIn } from "./evidence.mjs";
 
 const docs = "https://commons.apache.org/proper/commons-email/commons-email2-jakarta/apidocs/org/apache/commons/mail2/jakarta/";
 const email = "https://github.com/apache/commons-email/blob/rel/commons-email-2.0.0-M1/commons-email2-jakarta/src/main/java/org/apache/commons/mail2/jakarta/Email.java";
@@ -9,7 +9,17 @@ const submission = email + "#L1067-L1086";
 export default {
   id: "commons-email", name: "Commons Email", ecosystem: "Java", version: "2.0.0-M1",
   release: "https://commons.apache.org/proper/commons-email/changes-report.html#a2.0.0-M1",
+  pipeline: {
+    status: "external", text: "The Jakarta Mail 2.0.1 provider used by this artifact sends MAIL and RCPT sequentially.",
+    source: provider + "SMTPTransport.java#L1282-L1298", label: "Jakarta Mail 2.0.1 send path",
+  },
   evidence: {
+    requireTls: provided("Commons Email TLS settings", "Use implicit TLS, or enable STARTTLS and setStartTLSRequired(true).", email + "#L1576-L1640"),
+    verifyIdentity: optIn("Commons Email identity settings", "Hostname checking needs setSSLCheckServerIdentity(true). Both the wrapper flag and its Jakarta Mail 2.0.1 provider’s identity check default to false.", email + "#L1560-L1573", [{ label: "Provider default", url: "https://github.com/jakartaee/mail-api/blob/2.0.1/mail/src/main/java/com/sun/mail/util/SocketFetcher.java#L605-L611" }]),
+    pinSet: external("Application TLS setup", "Attach a configured Session with the application’s verifying and pinning TLS factory.", docs + "Email.html#setMailSession(jakarta.mail.Session)"),
+    capabilities: provided("Commons Email Session + Jakarta provider", "Open the SMTP transport from getMailSession and query supportsExtension for the current connection.", provider + "SMTPTransport.java#L2550-L2574"),
+    tryEnvelope: external("Application envelope exchange", "The provider’s submission code owns MAIL and RCPT. Testing recipients separately requires orchestrating raw commands.", provider + "SMTPTransport.java#L1851-L1864"),
+    customCommand: provided("Commons Email Session + Jakarta provider", "The provider connection available from getMailSession exposes simpleCommand and getLastServerResponse.", provider + "SMTPTransport.java#L2383-L2408"),
     smtpUtf8: provided("Jakarta Mail 2.0.1 provider", "Supply a Session with `mail.mime.allowutf8=true`. The provider used by the Jakarta artifact adds SMTPUTF8 when the relay advertises it.", provider + "SMTPTransport.java#L1751-L1758", [
       { label: "Commons Email setMailSession", url: docs + "Email.html#setMailSession(jakarta.mail.Session)" },
     ]),

@@ -5,20 +5,20 @@ tags:
   - "publicPage"
 title: "Simple Java Mail on the world stage"
 style: "smtp-comparison"
-description: "Compare Simple Java Mail with eight SMTP stacks across .NET, Node.js, PHP, Python, Ruby, Rust and Go. Explore six areas of support and the evidence behind each."
+description: "Compare Simple Java Mail with ten SMTP stacks across eight language ecosystems. Check TLS defaults, relay tools, SMTP extensions and application-level sending with sources for each score."
 ---
 <header class="world-hero">
   <div class="shell">
     {{> components/compare-destinations}}
     <h1>Simple Java Mail <em>on the world stage.</em></h1>
     <div>
-      <p>How would the libraries you use handle the same send? Compare them with Simple Java Mail on 18 tasks, from building a message to recovering a failed submission.</p>
+      <p>How would the libraries you use handle the same send? Compare 25 checks in eight areas, from verifying the relay’s identity to finding out which invoice recipients it accepted.</p>
       <a class="world-report" href="https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.pdf">Read the comparison research (PDF)</a>
     </div>
     {{> components/compare-banner
       href="/feature-matrix.html"
       title="Choosing a Java mail library?"
-      description="See what Jakarta Mail, Spring Mail, Commons Email and Simple Java Mail handle for you and what you’d write yourself."}}
+      description="Compare Jakarta Mail, Spring Mail, Commons Email, Vert.x, Chilkat and Simple Java Mail in more detail."}}
   </div>
 </header>
 
@@ -47,11 +47,32 @@ description: "Compare Simple Java Mail with eight SMTP stacks across .NET, Node.
       {{/each}}
     </section>
 
+    <details class="world-story world-adoption" id="adoption-signals">
+      <summary>Adoption signals <small>· {{smtpComparison.world.adoption.date}}</small></summary>
+      <p class="world-context">GitHub counts come from each project’s repository. MvnRepository counts and ranks come from the research snapshot and describe its package catalog. These figures are separate from the capability scores.</p>
+      <table class="world-table world-situations">
+        <caption class="visually-hidden">Java SMTP projects in the {{smtpComparison.world.adoption.date}} research snapshot</caption>
+        <thead><tr><th scope="col">Project</th><th scope="col">GitHub</th><th scope="col">MvnRepository</th></tr></thead>
+        <tbody>
+          {{#each smtpComparison.world.adoption.projects}}
+            <tr>
+              <th scope="row">{{name}}</th>
+              <td><a href="{{github}}">{{stars}} stars · {{forks}} forks</a></td>
+              <td><a href="{{maven}}">{{dependents}} dependents · {{rank}}</a></td>
+            </tr>
+          {{/each}}
+        </tbody>
+      </table>
+      <p class="world-context">Stack Overflow showed 23 <a href="https://stackoverflow.com/questions/tagged/simple-java-mail">Simple Java Mail questions</a>. The <a href="https://github.com/eclipse-vertx/vert.x">14,687 stars on Vert.x core</a> and <a href="https://stackoverflow.com/questions/tagged/vert.x">2,717 questions tagged Vert.x</a> describe the whole framework. The survey found no dedicated Vert.x mail-client tag.</p>
+      <p class="world-context">Chilkat’s <a href="https://www.chilkatsoft.com/customers.asp">June 2008 estimate of 25,000 customers</a> covers the company’s product line. Its <a href="https://www.nuget.org/profiles/chilkat">27.1 million NuGet downloads</a> cover its packages across .NET. The <a href="https://stackoverflow.com/questions/tagged/chilkat">323 Chilkat</a> and <a href="https://stackoverflow.com/questions/tagged/chilkat-email">35 Chilkat Email</a> questions span products and mail protocols. Java SMTP deployment and exact-name search counts remain unverified.</p>
+    </details>
+
     <aside class="world-method" aria-labelledby="comparison-method">
       <h2 id="comparison-method">How to read the scores</h2>
-      <p>We chose three tasks in each area of outbound mail and give them equal weight. A documented API or project-maintained companion earns one point per task. For a queued invoice, compare how you put it on the queue, then what the worker can tell you after the send. The evidence rows and worked examples cover both.</p>
-      <p><strong>Handled elsewhere</strong> means the application, another transport or an external service supplies that step. <strong>Unverified</strong> leaves the question open. The chart counts confirmed coverage, so new evidence can move a point. Throughput needs a separate benchmark.</p>
-      <p class="world-review">Peer versions checked {{smtpComparison.world.reviewed}}. The SJM 10.0.0 release profile includes the <a href="/integration-toolbox.html">queue hand-off assessed on 10 December 2026</a>.</p>
+      <p>I chose four SMTP extensions and three tasks in each other area. Each check has equal weight within its area. A documented API, the named provider or a first-party companion can supply it. The evidence tells you when you cross into a provider API or need a subclass. Each spoke stands on its own.</p>
+      <p>For example, Chilkat and Simple Java Mail both meet two TLS checks. SJM verifies the relay’s certificate chain and hostname by default when TLS is used. Chilkat makes those checks opt-in and lets you configure overlapping public-key pins. Under Relay tools, Chilkat also offers a recipient check that stops before sending the message. A relay can still return a delivery failure later.</p>
+      <p><strong>Handled elsewhere</strong> means the application, another transport or an external service supplies that step. <strong>Opt-in</strong> on a default-behavior check means the stack provides the setting and the caller must enable it. <strong>Unverified</strong> leaves the question open. The chart counts confirmed coverage, so new evidence can move a point. Throughput needs a separate benchmark.</p>
+      <p class="world-review">Original peer versions checked {{smtpComparison.world.reviewed}}. The SJM profile includes the <a href="/integration-toolbox.html">queue hand-off assessed on 10 December 2026</a>. The TLS, relay-tool and PIPELINING checks were reviewed on 11 December alongside the Vert.x and Chilkat profiles.</p>
       <p class="world-review"><a href="https://github.com/bbottema/simple-java-mail/blob/4409b6d80ac64946870818cdd64d83ebe441a26d/docs/research/simple-java-mail-world-class-smtp-research.pdf">Original August survey</a> · <a href="https://github.com/bbottema/simple-java-mail/blob/744853c6ba5efaf12c2fd2fa0e3197f43d918414/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md">Development history through December</a></p>
     </aside>
 

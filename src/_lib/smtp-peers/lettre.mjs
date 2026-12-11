@@ -24,10 +24,17 @@ export default {
     },
   ],
   pipeline: {
+    status: "external",
     text: "The SMTP send path waits for MAIL, then for each RCPT reply, before issuing DATA. The asynchronous transport awaits those exchanges in the same order.",
     source: source + "transport/smtp/client/async_connection.rs#L189-L227",
   },
   evidence: {
+    requireTls: provided("Lettre SmtpTransport", "relay uses implicit TLS and starttls_relay requires an upgrade before sending.", source + "transport/smtp/transport.rs#L85-L124"),
+    verifyIdentity: provided("Lettre TLS parameters", "The TLS builder uses its default trust store and starts with both invalid-certificate and invalid-hostname exceptions disabled.", source + "transport/smtp/client/tls.rs#L215-L236"),
+    pinSet: external("Lettre TLS trust settings", "The builder can add trusted roots. Adding SPKI checks with overlapping keys requires separate TLS policy code.", source + "transport/smtp/client/tls.rs#L238-L262"),
+    capabilities: provided("Lettre SmtpConnection", "server_info() exposes the server information and recognized extensions for this connection.", connection + "#L44-L57"),
+    tryEnvelope: provided("Lettre SMTP commands", "Use SmtpConnection::command with Mail, Rcpt and Rset. Read each response and finish without sending DATA.", source + "transport/smtp/commands.rs#L47-L103", [{ label: "Lettre Rset", url: source + "transport/smtp/commands.rs#L201-L213" }]),
+    customCommand: provided("Lettre SmtpConnection", "command accepts a Display value, writes its bytes and reads the SMTP response. A custom command supplies its own CRLF.", connection + "#L336-L347"),
     smtpUtf8: provided("Lettre SMTP", "Non-ASCII envelope addresses trigger the SMTPUTF8 capability check. If advertised, Lettre adds SMTPUTF8 to MAIL FROM.", connection + "#L96-L110"),
     dsn: external("Lettre SMTP", "The standard send path leaves RCPT options empty and builds MAIL options from the envelope encoding. DSN parameters require custom command handling.", connection + "#L91-L132"),
     binaryMime: external("Lettre SMTP", "The standard transport issues DATA, dot-stuffs the content and reads the final reply. An unencoded BINARYMIME transfer would require a different send path.", connection + "#L151-L163"),

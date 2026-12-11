@@ -1,4 +1,4 @@
-import angus from "./angus.mjs";
+import { angus205 as angus } from "./angus.mjs";
 import { provided, external } from "./evidence.mjs";
 
 const springMail = "https://github.com/spring-projects/spring-framework/blob/v7.1.0/spring-context-support/src/main/java/org/springframework/mail/javamail/";
@@ -10,7 +10,14 @@ const adapter = { label: "Spring Integration mail adapter", url: integration + "
 export default {
   id: "spring-mail", name: "Spring Mail", ecosystem: "Java", version: "7.1.0",
   release: "https://github.com/spring-projects/spring-framework/releases/tag/v7.1.0",
+  pipeline: angus.pipeline,
   evidence: {
+    requireTls: angus.evidence.requireTls,
+    verifyIdentity: angus.evidence.verifyIdentity,
+    pinSet: angus.evidence.pinSet,
+    capabilities: provided("Spring sender Session + Angus", "Obtain the Session from JavaMailSenderImpl and open its Angus transport to query negotiated extensions.", sender + "#L148-L163", [{ label: "Angus extensions", url: angus.evidence.capabilities.source }]),
+    tryEnvelope: angus.evidence.tryEnvelope,
+    customCommand: provided("Spring sender Session + Angus", "Use a separate provider connection from the sender’s Session for simpleCommand and its reply.", sender + "#L148-L163", [{ label: "Angus command API", url: angus.evidence.customCommand.source }]),
     smtpUtf8: provided("Spring Boot mail properties", "Pass `mail.mime.allowutf8=true` through `spring.mail.properties`. Spring Boot 4.2.0 uses Angus 2.0.5, which negotiates SMTPUTF8.", boot, [
       { label: "Angus SMTPUTF8 handling", url: angus.evidence.smtpUtf8.source },
     ]),

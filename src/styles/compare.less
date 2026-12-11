@@ -44,6 +44,9 @@
 .comparison-table td:last-child { background: color-mix(in srgb, @teal-tint 45%, transparent); }
 .comparison-table tbody tr:hover th, .comparison-table tbody tr:hover td { background: @amber-tint; }
 .comparison-table code { padding: 0; border: 0; background: transparent; font-size: 0.95em; }
+.smtp-tradeoffs-table { min-width: 760px; }
+.smtp-tradeoffs-table tbody td { padding-left: 0.9rem; }
+.smtp-tradeoffs-table tbody td::before { content: none; }
 .matrix-note { max-width: 920px; margin: @space-lg 0 0; padding: @space-md @space-lg; border: 1px solid @line; border-left: 3px solid @matrix-gap; background: @paper; color: @steel; font-size: 0.84rem; }
 
 .footprint-section { background: @paper; }
@@ -95,6 +98,7 @@
 }
 
 @media (max-width: 760px) {
+  .compare-hero h1 { overflow-wrap: anywhere; }
   .profile-list { grid-template-columns: 1fr; }
   .profile-list article { min-height: 0; }
   .dependency-list article, .fit-list article { grid-template-columns: 1fr; gap: @space-md; padding: @space-lg @space-md; }

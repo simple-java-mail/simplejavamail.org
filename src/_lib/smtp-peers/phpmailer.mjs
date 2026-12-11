@@ -33,10 +33,17 @@ export default {
     },
   ],
   pipeline: {
+    status: "external",
     text: "PHPMailer 7.5.0 sends each envelope command and reads its reply before issuing the next. An advertised PIPELINING extension leaves that sequence unchanged.",
     source: smtp + "#L1215-L1232",
   },
   evidence: {
+    requireTls: provided("PHPMailer SMTP security", "Set SMTPSecure to ENCRYPTION_STARTTLS or ENCRYPTION_SMTPS. The explicit upgrade fails when the TLS exchange cannot complete.", mailer + "#L2440-L2503"),
+    verifyIdentity: provided("PHP SSL stream", "The normal SSL context checks both the certificate and the peer name. PHPMailer passes application-supplied overrides through SMTPOptions.", "https://www.php.net/manual/en/context.ssl.php", [{ label: "PHPMailer stream setup", url: smtp + "#L417-L455" }]),
+    pinSet: external("PHP stream options", "PHP can pin a whole certificate by fingerprint. An overlapping public-key pin list requires application TLS support.", "https://www.php.net/manual/en/context.ssl.php"),
+    capabilities: provided("PHPMailer SMTP", "After hello, getServerExtList returns the advertised SMTP extensions and parameters.", smtp + "#L1379-L1408"),
+    tryEnvelope: provided("PHPMailer SMTP", "On a connected SMTP instance use mail, recipient for each address, then reset. The caller collects the per-recipient result.", smtp + "#L1041-L1123", [{ label: "Reset the envelope", url: smtp + "#L1195-L1206" }]),
+    customCommand: provided("PHPMailer SMTP extension hook", "An SMTP subclass can call protected sendCommand with the command and expected reply codes, then read getLastReply.", smtp + "#L1208-L1234"),
     smtpUtf8: provided("PHPMailer SMTP", "Set `CharSet` to UTF-8. PHPMailer detects an international local part and requires the relay to advertise SMTPUTF8.", mailer + "#L1763-L1775"),
     dsn: provided("PHPMailer SMTP", "Set `dsn` for recipient notification conditions and use `dsnRet` and `dsnEnvid` for the envelope return preference and identifier. The relay must advertise DSN.", mailer + "#L392-L421"),
     binaryMime: external("PHPMailer SMTP", "The transport sends the MIME message through DATA. Sending unencoded BINARYMIME over BDAT requires a different transport.", smtp + "#L841-L918"),

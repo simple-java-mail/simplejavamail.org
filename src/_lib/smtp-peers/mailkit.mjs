@@ -8,7 +8,7 @@ export default {
   id: "mailkit", name: "MailKit + MimeKit", shortName: "MailKit", ecosystem: "C# / .NET", version: "5.0.0",
   release: "https://www.nuget.org/packages/MailKit/5.0.0",
   headline: "An invoice with three recipients",
-  pipeline: { text: "MailKit queues MAIL FROM and RCPT TO when the relay advertises PIPELINING, then reads the replies in order.", source: mailkit + "SmtpClient.cs#L2444-L2472" },
+  pipeline: { status: "provided", text: "MailKit queues MAIL FROM and RCPT TO when the relay advertises PIPELINING, then reads the replies in order.", source: mailkit + "SmtpClient.cs#L2444-L2472" },
   situations: [
     { title: "One address is refused",
       text: "MailKit 5 normally stops at a refused recipient. Override the refusal hook to continue and get both address lists. With SJM, turn on partial sending. Its receipt also tells you which addresses are eligible for another attempt.",
@@ -18,6 +18,12 @@ export default {
       links: [{ label: "MailKit binary transfer", url: mailkit + "SmtpClient.cs#L2438" }, { label: "SJM binary-body test", url: binaryMimeCheck }] },
   ],
   evidence: {
+    requireTls: provided("MailKit SecureSocketOptions", "Select StartTls to require the upgrade, or SslOnConnect for implicit TLS.", mailkit + "SmtpClient.cs#L1423-L1442"),
+    verifyIdentity: provided("MailKit TLS validation", "The default callback accepts only SslPolicyErrors.None, including the chain and expected host checks.", "https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/MailService.cs#L453-L487"),
+    pinSet: external("Application validation callback", "A ServerCertificateValidationCallback can check public keys and keep the standard TLS errors binding. The application owns the pin list and comparison.", "https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/MailService.cs#L220-L239"),
+    capabilities: provided("MailKit SmtpClient", "Read Capabilities after connecting to see the negotiated SMTP features.", mailkit + "SmtpClient.cs#L245-L260"),
+    tryEnvelope: external("Application envelope exchange", "Verify uses SMTP VRFY. A MAIL/RCPT trial without content would need a separate envelope exchange.", mailkit + "SmtpClient.cs#L2750-L2788"),
+    customCommand: provided("MailKit SMTP extension hook", "A derived SmtpClient can invoke the documented protected SendCommand and receive an SmtpResponse.", mailkit + "SmtpClient.cs#L742-L779"),
     smtpUtf8: provided("MailKit SMTP", "The SMTP client negotiates SMTPUTF8 for an international envelope.", mailkit + "SmtpClient.cs"),
     dsn: provided("MailKit SMTP", "`SmtpSendRequest` carries the envelope ID, return type and notification conditions, including a per-recipient hook.", mailkit + "SmtpSendRequest.cs"),
     binaryMime: provided("MailKit SMTP", "For a binary body and a capable relay, the client can request BODY=BINARYMIME and transfer the message with BDAT.", mailkit + "SmtpClient.cs"),

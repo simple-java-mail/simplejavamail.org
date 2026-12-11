@@ -7,10 +7,20 @@ const jakarta = "https://jakarta.ee/specifications/mail/2.1/apidocs/jakarta.mail
 const session = jakarta + "Session.html";
 const mime = jakarta + "internet/MimeMultipart.html";
 
-export default {
+export const angus205 = {
   id: "angus", name: "Jakarta Mail / Angus", ecosystem: "Java", version: "2.0.5",
   release: "https://github.com/eclipse-ee4j/angus-mail/releases/tag/2.0.5",
+  pipeline: {
+    status: "external", text: "Angus 2.0.5 waits for each envelope command’s reply on its ordinary send path. The proposed upstream extension is assessed separately.",
+    source: smtp + "#L1288-L1305", label: "Angus 2.0.5 send path",
+  },
   evidence: {
+    requireTls: provided("Angus TLS policy", "Select SMTPS, or enable and require STARTTLS on the SMTP Session.", properties + "#mail.smtp.starttls.required"),
+    verifyIdentity: provided("Angus 2.0.5 SocketFetcher", "The default SSL factory uses the JVM trust roots. Angus enables endpoint identity checking by default in 2.0.5.", "https://github.com/eclipse-ee4j/angus-mail/blob/2.0.5/core/src/main/java/org/eclipse/angus/mail/util/SocketFetcher.java#L626-L649"),
+    pinSet: external("Application SSL factory", "A supplied TLS factory can add a public-key pin policy. The provider’s trust-host setting names hosts rather than keys.", properties + "#mail.smtp.ssl.socketFactory"),
+    capabilities: provided("Angus SMTPTransport", "Query the negotiated extension by name with supportsExtension and read its parameters on the connected transport.", smtp + "#L2581-L2608"),
+    tryEnvelope: external("Application envelope exchange", "MAIL and RCPT helpers belong to the send implementation. Application code can run and reset an envelope using the generic command API.", smtp + "#L1736-L1750"),
+    customCommand: provided("Angus SMTPTransport", "simpleCommand returns the reply code. getLastServerResponse supplies the reply text on the same connection.", smtp + "#L2414-L2431"),
     smtpUtf8: provided("Angus SMTP", "Enable `mail.mime.allowutf8`. Angus adds SMTPUTF8 when the relay advertises it.", smtp + "#L1754-L1762"),
     dsn: provided("Angus DSN settings", "Set `mail.smtp.dsn.notify` and `mail.smtp.dsn.ret` on the Session for a relay that supports DSN.", properties + "#mail.smtp.dsn.notify"),
     binaryMime: external("Angus SMTP", "Angus can use BDAT for CHUNKING with encoded MIME. Use a transport with BINARYMIME support to send a binary body directly.", smtp + "#L1292-L1305"),
@@ -31,3 +41,6 @@ export default {
     durable: external("Application queue", "Persist the pending job and have a worker reload it and call the transport after restart.", jakarta + "Transport.html"),
   },
 };
+
+// Keep the 2.0.5 profile available for the Journal when the Java baseline moves forward.
+export default angus205;

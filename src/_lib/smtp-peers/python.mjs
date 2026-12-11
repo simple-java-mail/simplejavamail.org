@@ -1,4 +1,4 @@
-import { provided, external } from "./evidence.mjs";
+import { provided, external, optIn } from "./evidence.mjs";
 
 const docs = "https://docs.python.org/3.15/library/";
 const smtp = docs + "smtplib.html";
@@ -27,10 +27,17 @@ export default {
     },
   ],
   pipeline: {
+    status: "external",
     text: "CPython’s sendmail() waits for the MAIL reply and each RCPT reply before issuing the next command, including when the relay advertises PIPELINING.",
     source: source + "#L878-L911",
   },
   evidence: {
+    requireTls: provided("Python smtplib", "Use SMTP_SSL or call starttls before login or sending. starttls raises an error when the server does not advertise the upgrade.", smtp + "#smtplib.SMTP.starttls"),
+    verifyIdentity: optIn("Python SSL context", "In CPython 3.15.3 both SMTP_SSL and starttls use the unverified standard-library context when omitted. Pass ssl.create_default_context() to enable normal chain and hostname checks.", source + "#L780-L795", [{ label: "CPython default context alias", url: "https://github.com/python/cpython/blob/v3.15.3/Lib/ssl.py#L796-L806" }, { label: "SMTP_SSL context", url: source + "#L1029-L1038" }]),
+    pinSet: external("Application TLS code", "An SSLContext configures normal trust. Additional SPKI extraction, matching and overlapping keys belong to the application.", docs + "ssl.html#ssl.SSLSocket.getpeercert"),
+    capabilities: provided("Python smtplib", "After ehlo(), read esmtp_features or use has_extn to check a named extension.", smtp + "#smtplib.SMTP.ehlo"),
+    tryEnvelope: provided("Python smtplib", "Use mail(), rcpt() for each intended address, and rset(). Read each reply without calling data().", source + "#L511-L563"),
+    customCommand: provided("Python smtplib", "docmd accepts a command and optional arguments and returns the reply code and text.", smtp + "#smtplib.SMTP.docmd"),
     smtpUtf8: provided("smtplib", "`send_message()` requests SMTPUTF8 for an international envelope. It raises `SMTPNotSupportedError` if the relay lacks the extension.", smtp + "#smtplib.SMTP.send_message"),
     dsn: provided("smtplib", "Check `has_extn('dsn')`, then pass ENVID or RET in `mail_options` and NOTIFY in `rcpt_options`. Individual `rcpt()` calls allow different options for each address.", smtp + "#smtplib.SMTP.sendmail"),
     binaryMime: external("smtplib DATA path", "The standard sender dot-stuffs the body and submits it with DATA. Binary attachments can travel as encoded MIME parts.", source + "#L563-L590"),

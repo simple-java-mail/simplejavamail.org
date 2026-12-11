@@ -41,6 +41,7 @@ const peers = [
   ["symfony", "Symfony Mailer", "PHP"], ["phpmailer", "PHPMailer", "PHP"],
   ["python", "email + smtplib", "Python"], ["ruby", "Mail + Rails Action Mailer", "Ruby"],
   ["lettre", "Lettre", "Rust"], ["go-mail", "go-mail", "Go"],
+  ["vertx", "Eclipse Vert.x Mail Client", "Java"], ["chilkat", "Chilkat MailMan", "Java"],
 ];
 const libraryIds = ["sjm", ...peers.map(([id]) => id)];
 const byClass = (root, name) => all(root, el => hasClass(el, name));
@@ -83,12 +84,12 @@ test("both comparisons link to the homepage journey before Capabilities", () => 
 
 const javaPeers = [
   ["spring-mail", "Spring Mail"], ["commons-email", "Commons Email"],
-  ["sjm", "Simple Java Mail"],
+  ["sjm", "Simple Java Mail"], ["vertx", "Eclipse Vert.x Mail Client"], ["chilkat", "Chilkat MailMan"],
 ];
 
 for (const [name, route, baseline, choices, selected] of [
   ["Cross-language", world, "sjm", peers, ["mailkit", "nodemailer"]],
-  ["Java", java, "angus", javaPeers, javaPeers.map(([id]) => id)],
+  ["Java", java, "angus", javaPeers, ["spring-mail", "commons-email", "sjm"]],
 ]) {
   const libraryIds = [baseline, ...choices.map(([id]) => id)];
 
@@ -110,7 +111,7 @@ for (const [name, route, baseline, choices, selected] of [
     assert.deepEqual(hoverTargets.map(geometry), traces.map(geometry));
     assert.deepEqual(byClass(radars[0], "world-reference-trace").map(libraryId), [baseline]);
     assert.deepEqual(byClass(radars[0], "world-baseline").map(libraryId), [baseline]);
-    assert.deepEqual(byClass(radars[0], "world-tick").map(textOf), ["1", "2", "3"]);
+    assert.deepEqual(byClass(radars[0], "world-tick").map(textOf), ["★", "★★", "★★★"]);
     const scores = byClass(doc, "world-scores")[0];
     assert.deepEqual(libraryRows(scores).map(libraryId), libraryIds);
     assert.deepEqual(byClass(scores, "world-reference-row").map(libraryId), [baseline]);
@@ -122,7 +123,7 @@ for (const [name, route, baseline, choices, selected] of [
     const doc = parseDocument(pages.get(route));
     const axes = byClass(doc, "world-axis");
     const spokes = byClass(doc, "world-spoke");
-    assert.equal(spokes.length, 6);
+    assert.deepEqual(axes.map(textOf), ["SMTP", "Messages", "Pooling", "Recovery", "Diagnostics", "Integrations", "Relay tools", "TLS"]);
     assert.deepEqual(axes.map(axis => axis.attribs.href), spokes.map(spoke => "#" + byClass(spoke, "world-checks")[0].attribs.id));
     const integrations = axes.find(axis => axis.attribs.href === "#integration");
     assert.equal(textOf(integrations), "Integrations");
@@ -139,7 +140,7 @@ for (const [name, route, baseline, choices, selected] of [
     for (const [axisIndex, spoke] of spokes.entries()) {
       const table = byClass(spoke, "world-checks")[0];
       const tasks = byTag(byTag(table, "thead")[0], "th").slice(1).map(textOf);
-      assert.equal(tasks.length, 3);
+      assert.equal(tasks.length, table.attribs.id === "protocol" ? 4 : 3);
       const evidenceRows = libraryRows(table);
       assert.deepEqual(evidenceRows.map(libraryId), libraryIds);
       for (const [libraryIndex, row] of evidenceRows.entries()) {
@@ -150,7 +151,7 @@ for (const [name, route, baseline, choices, selected] of [
           assert.equal(textOf(byClass(heading, "world-mobile-label")[0]), tasks[taskIndex]);
           const status = byClass(heading, "world-status");
           assert.equal(status.length, 1);
-          assert.ok(["Provided", "Handled elsewhere", "Unverified"].includes(textOf(status[0])));
+          assert.ok(["Provided", "Handled elsewhere", "Opt-in", "Unverified"].includes(textOf(status[0])));
           const sources = byClass(cell, "world-check-source");
           assert.ok(sources.length, "Each finding links to evidence");
           for (const source of sources) {
@@ -165,30 +166,50 @@ for (const [name, route, baseline, choices, selected] of [
         assert.equal(score.attribs.href, "#" + row.attribs.id);
         const stars = byClass(score, "world-stars")[0];
         assert.equal(stars.attribs["aria-hidden"], "true");
-        assert.equal(byTag(stars, "span").map(textOf).join(""), "★".repeat(provided) + "☆".repeat(3 - provided));
-        assert.equal(byClass(stars, "world-star-filled").length, provided);
-        assert.ok(score.attribs["aria-label"].includes(provided + " of 3 checks met"));
+        const fills = ["empty", "quarter", "half", "three-quarters", "full"];
+        assert.equal(byTag(stars, "span").length, 3);
+        const filledQuarters = byTag(stars, "span").reduce((sum, star) => {
+          const fill = fills.findIndex(name => hasClass(star, "world-star--" + name));
+          assert.ok(fill >= 0);
+          return sum + fill;
+        }, 0);
+        assert.equal(filledQuarters, 12 * provided / tasks.length);
+        assert.equal(textOf(byClass(score, "world-fraction")[0]), provided + "/" + tasks.length);
+        assert.ok(score.attribs["aria-label"].includes(provided + " of " + tasks.length + " checks met"));
         assert.deepEqual(byTag(score, "small").map(textOf), open ? [open + " unverified"] : []);
-        assert.equal(traces[libraryIndex][axisIndex], provided ? rings[provided - 1][axisIndex] : "0,0");
+        const coords = traces[libraryIndex][axisIndex].split(",").map(Number);
+        const full = rings[2][axisIndex].split(",").map(Number);
+        assert.ok(coords.every((coord, i) => Math.abs(coord - full[i] * provided / tasks.length) < 0.011));
+        const markers = byClass(doc, "world-open-point").filter(marker => marker.attribs.href === score.attribs.href);
+        assert.equal(markers.length, open ? 1 : 0);
+        if (open) {
+          const point = byTag(markers[0], "circle")[0].attribs;
+          assert.deepEqual([Number(point.cx), Number(point.cy)], coords);
+          assert.equal(libraryId(markers[0]), libraryId(row));
+          assert.ok(markers[0].attribs["aria-label"].includes(open + " unverified"));
+        }
       }
     }
   });
 }
 
-test("the Java radar links the profiles to the responsibility table and reuses the cross-language checks", () => {
+test("the Java radar links the profiles to the comparison tables and reuses the cross-language checks", () => {
   const doc = parseDocument(pages.get(java));
   const sections = byTag(byId(doc, "main-content"), "section").map(section => section.attribs.id);
-  const [profiles, radar, matrix] = ["profiles", "smtp-capabilities", "responsibility-matrix"].map(id => sections.indexOf(id));
-  assert.ok(profiles >= 0 && profiles < radar && radar < matrix);
+  const [profiles, radar, tradeoffs, matrix] = ["profiles", "smtp-capabilities", "smtp-tradeoffs", "responsibility-matrix"].map(id => sections.indexOf(id));
+  assert.ok(profiles >= 0 && profiles < radar && radar < tradeoffs && tradeoffs < matrix);
+  assert.deepEqual(byTag(byId(doc, "profiles"), "h3").map(textOf), ["Jakarta Mail / Angus Mail", "Spring Mail", "Apache Commons Email", "Simple Java Mail"]);
   const chart = byId(doc, "smtp-capabilities");
   assert.equal(byClass(chart, "world-radar").length, 1);
   assert.equal(textOf(byClass(chart, "world-baseline")[0]), "Jakarta Mail / Angus baseline");
 
   const worldDoc = parseDocument(pages.get(world));
-  const trace = page => byClass(page, "world-trace").find(polygon => libraryId(polygon) === "sjm").attribs.points;
+  const trace = (page, id) => byClass(page, "world-trace").find(polygon => libraryId(polygon) === id).attribs.points;
   const checks = page => byClass(page, "world-checks").map(table => byTag(byTag(table, "thead")[0], "th").map(textOf));
-  assert.equal(trace(doc), trace(worldDoc));
+  for (const id of ["sjm", "vertx", "chilkat"]) assert.equal(trace(doc, id), trace(worldDoc, id));
   assert.deepEqual(checks(doc), checks(worldDoc));
+  const names = byTag(byTag(byId(doc, "smtp-tradeoffs"), "thead")[0], "th").slice(1).map(textOf);
+  assert.deepEqual(names, ["Eclipse Vert.x Mail Client", "Chilkat MailMan", "Simple Java Mail"]);
 });
 
 test("the Toolbox completes the three integration checks on both comparisons", () => {
@@ -203,7 +224,7 @@ test("the Toolbox completes the three integration checks on both comparisons", (
   }
 });
 
-test("PIPELINING context and worked examples retain their per-library sources outside the scores", () => {
+test("the PIPELINING score follows the assessed send path, with separate evidence for binary content", () => {
   const doc = parseDocument(pages.get(world));
   const commandTables = byClass(doc, "world-protocol");
   assert.equal(commandTables.length, 1);
@@ -211,7 +232,26 @@ test("PIPELINING context and worked examples retain their per-library sources ou
   const commandRows = libraryRows(commandTables[0]);
   assert.deepEqual(commandRows.map(libraryId), libraryIds);
   assert.ok(commandRows.every(row => byTag(row, "a").length >= 1));
-  const stories = byClass(doc, "world-story");
+  const javaDoc = parseDocument(pages.get(java));
+  assert.deepEqual(libraryRows(byClass(javaDoc, "world-protocol")[0]).map(libraryId), ["angus", ...javaPeers.map(([id]) => id)]);
+  const commandText = id => textOf(commandRows.find(row => libraryId(row) === id));
+  assert.match(commandText("sjm"), /proposed Angus path.*before issuing DATA/);
+  assert.match(commandText("vertx"), /groups MAIL FROM, the RCPT TO commands and DATA/);
+  assert.match(commandText("chilkat"), /Disable SmtpPipelining to use AllOrNone/);
+  assert.equal(byClass(byId(doc, "protocol-chilkat"), "world-status--open").length, 1);
+  for (const id of libraryIds) {
+    const [,,, pipeline] = byTag(byId(doc, "protocol-" + id), "td");
+    assert.equal(byClass(pipeline, "world-status--provided").length, ["chilkat", "vertx", "nodemailer", "mailkit"].includes(id) ? 1 : 0, id);
+  }
+  const statuses = (id, area) => byClass(byId(doc, area + "-" + id), "world-status").map(textOf);
+  assert.deepEqual(statuses("chilkat", "tls"), ["Provided", "Opt-in", "Provided"]);
+  assert.deepEqual(statuses("sjm", "tls"), ["Provided", "Provided", "Handled elsewhere"]);
+  assert.deepEqual(statuses("sjm", "relay"), ["Provided", "Handled elsewhere", "Provided"]);
+  assert.deepEqual(statuses("chilkat", "relay"), ["Provided", "Provided", "Provided"]);
+  const adoption = byId(doc, "adoption-signals");
+  assert.ok(byTag(adoption, "a").some(link => link.attribs.href === "https://github.com/HubSpot/NioSmtpClient"));
+  assert.equal(byClass(adoption, "world-stars").length, 0);
+  const stories = byClass(byId(doc, "examples").parent, "world-story");
   assert.deepEqual(stories.map(libraryId), libraryIds.slice(1));
   for (const story of stories) {
     const situations = byTag(byTag(story, "tbody")[0], "tr");

@@ -13,7 +13,7 @@
   </fieldset>
 
   <figure class="world-radar">
-    <svg viewBox="-191 -136 382 272" role="group" aria-labelledby="radar-title" aria-describedby="radar-help">
+    <svg viewBox="-201 -136 402 272" role="group" aria-labelledby="radar-title" aria-describedby="radar-help">
       <title id="radar-title">Documented SMTP capabilities of the selected libraries</title>
       <g class="world-grid" aria-hidden="true">
         {{#each rings}}<polygon points="{{points}}"/>{{/each}}
@@ -26,8 +26,16 @@
         {{#each libraries}}
           <polygon class="world-trace{{#if isReference}} world-reference-trace{{/if}}" data-library="{{id}}" points="{{points}}"/>
         {{/each}}
-        {{#each rings}}<text class="world-tick" x="5" y="{{tickY}}">{{value}}</text>{{/each}}
+        {{#each rings}}<text class="world-tick" x="5" y="{{tickY}}">{{label}}</text>{{/each}}
       </g>
+      {{#each libraries}}
+        {{#each areas}}{{#if open}}
+          <a class="world-open-point" data-library="{{../id}}" href="#{{id}}-{{../id}}" aria-label="{{../name}}, {{short}}, {{count}} of {{total}} confirmed, {{open}} unverified">
+            <title>{{../name}} · {{short}} · {{count}}/{{total}} confirmed, {{open}} unverified</title>
+            <circle cx="{{point.x}}" cy="{{point.y}}" r="3.5"/>
+          </a>
+        {{/if}}{{/each}}
+      {{/each}}
       {{#each spokes}}
         <a class="world-axis" href="#{{id}}" aria-label="Show {{title}} checks" transform="translate({{label.x}} {{label.y}})">
           <rect x="{{hitX}}" y="-13" width="84" height="26" fill="transparent"/>
@@ -37,14 +45,15 @@
     </svg>
     <figcaption>
       <span class="world-baseline" data-library="{{reference.id}}">{{> components/smtp-comparison-swatch}} {{reference.label}} <small>baseline</small></span>
-      <span id="radar-help">Each ring is one documented check. Select a spoke to see the evidence.</span>
+      <span id="radar-help">Each spoke runs from zero to three stars. A hollow dot flags unverified evidence. Select a dot or spoke to see the checks.</span>
     </figcaption>
   </figure>
 </div>
 
 <section class="world-section" aria-labelledby="coverage">
   <h2 id="coverage">Coverage at a glance</h2>
-  <p>Each star counts one of the three tasks listed for that area. Two stacks can earn the same stars and leave different work to your application. Select a score to see the evidence.</p>
+  <p>Each fraction shows confirmed checks out of those assessed. The stars show the same proportion on a three-star scale. Select a score to see which tasks it covers.</p>
+  <p>{{selectionNote}}</p>
   <table class="world-table world-scores" aria-labelledby="coverage">
     <thead><tr><th scope="col">Library</th>{{#each spokes}}<th scope="col">{{short}}</th>{{/each}}</tr></thead>
     <tbody>
@@ -56,13 +65,14 @@
           </th>
           {{#each areas}}
             <td>
-              <a class="world-score" href="#{{id}}-{{../id}}" aria-label="{{../name}}, {{title}}, {{count}} of 3 checks met{{#if open}}, {{open}} unverified{{/if}}">
+              <a class="world-score" href="#{{id}}-{{../id}}" aria-label="{{../name}}, {{title}}, {{count}} of {{total}} checks met{{#if open}}, {{open}} unverified{{/if}}">
                 <span class="world-mobile-label" aria-hidden="true">{{short}}</span>
                 <span class="world-stars" aria-hidden="true">
                   {{#each stars}}
-                    {{#if this}}<span class="world-star-filled">★</span>{{else}}<span>☆</span>{{/if}}
+                    <span class="world-star world-star--{{fill}}">{{symbol}}</span>
                   {{/each}}
                 </span>
+                <span class="world-fraction">{{count}}/{{total}}</span>
                 {{#if open}}<small>{{open}} unverified</small>{{/if}}
               </a>
             </td>
@@ -94,15 +104,18 @@
         </tbody>
       </table>
       {{#if pipelineLibraries}}
-        <h3 id="pipelining">How the envelope travels</h3>
-        <p class="world-context">PIPELINING can save round trips when the relay advertises it. The SMTP score counts the three tasks above.</p>
+        <h3 id="pipelining">Which commands share a round trip?</h3>
+        <p class="world-context">One SMTP check covers negotiated envelope PIPELINING. The command paths below show where each client waits for replies and whether it also groups DATA. Clients that group DATA still wait for the relay’s 354 reply before sending content.</p>
         <table class="world-table world-protocol" aria-labelledby="pipelining">
           <thead><tr><th scope="col">Library</th><th scope="col">PIPELINING behavior</th></tr></thead>
           <tbody>
             {{#each pipelineLibraries}}
               <tr data-library="{{id}}">
                 <th scope="row">{{name}}{{#if ecosystemLabel}} <small>{{ecosystemLabel}}</small>{{/if}}</th>
-                <td><p>{{{markdownInline pipeline.text html=false}}}</p><a href="{{pipeline.source}}">{{#if pipeline.label}}{{pipeline.label}}{{else}}{{shortName}} command handling{{/if}}</a></td>
+                <td><p>{{{markdownInline pipeline.text html=false}}}</p><div class="world-sources">
+                  <a href="{{pipeline.source}}">{{#if pipeline.label}}{{pipeline.label}}{{else}}{{shortName}} command handling{{/if}}</a>
+                  {{#each pipeline.references}}<a href="{{this.url}}">{{label}}</a>{{/each}}
+                </div></td>
               </tr>
             {{/each}}
           </tbody>

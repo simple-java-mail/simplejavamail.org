@@ -33,10 +33,17 @@ export default {
     },
   ],
   pipeline: {
+    status: "external",
     text: "net-smtp 0.5.2 writes each MAIL FROM and RCPT TO command and reads its reply before issuing the next. The send path stays sequential when the relay advertises PIPELINING.",
     source: smtp + "#L1001-L1010",
   },
   evidence: {
+    requireTls: provided("Mail SMTP delivery settings", "Use implicit TLS or enable_starttls: :always to require an upgrade for this delivery method.", mail + "lib/mail/network/delivery_methods/smtp.rb#L124-L176"),
+    verifyIdentity: provided("Mail + net-smtp", "Mail uses Net::SMTP.default_ssl_context. Its OpenSSL defaults verify the peer, and net-smtp sets the expected hostname before the handshake.", mail + "lib/mail/network/delivery_methods/smtp.rb#L186-L199", [{ label: "net-smtp TLS peer name", url: smtp + "#L695-L709" }, { label: "Ruby OpenSSL defaults", url: "https://github.com/ruby/openssl/blob/v3.3.2/lib/openssl/ssl.rb#L21-L29" }]),
+    pinSet: external("Application TLS configuration", "Mail exposes OpenSSL verification and CA settings. A rotating set of public-key hashes requires additional verifier code.", mail + "lib/mail/network/delivery_methods/smtp.rb#L186-L199"),
+    capabilities: provided("Ruby net-smtp", "On a started Net::SMTP session, capabilities and capable? expose what the relay advertised.", smtp + "#L289-L305"),
+    tryEnvelope: provided("Ruby net-smtp", "Use mailfrom, rcptto and rset on a Net::SMTP connection. Handle each refusal before moving to the next address.", smtp + "#L888-L931"),
+    customCommand: provided("Ruby net-smtp", "get_response sends one SMTP command line and returns the parsed server response.", smtp + "#L982-L996"),
     smtpUtf8: provided("net-smtp 0.5.2", "The SMTP client inspects the envelope addresses and adds SMTPUTF8 to MAIL FROM when an international address needs it and the relay advertises support.", smtp + "#L791-L798"),
     dsn: provided("net-smtp envelope API", "Use the lower-level client with an encoded Mail message. After checking the DSN capability, pass a `Net::SMTP::Address` with NOTIFY options for each recipient.", smtp + "#L753-L782"),
     binaryMime: external("net-smtp DATA transport", "The SMTP client sends the encoded message with DATA. Binary attachments need a MIME transfer encoding on this path.", smtp + "#L955-L979"),

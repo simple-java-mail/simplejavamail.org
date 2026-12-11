@@ -8,7 +8,7 @@ const finalReply = source + "client.go#L1790-L1815";
 export default {
   id: "go-mail", name: "go-mail", shortName: "go-mail", ecosystem: "Go", version: "0.8.2",
   release: "https://github.com/wneessen/go-mail/releases/tag/v0.8.2",
-  pipeline: { text: "The SMTP client waits for the reply to each MAIL and RCPT command before issuing the next. The send path uses sequential envelope commands.", source: source + "smtp/smtp.go#L223-L246" },
+  pipeline: { status: "external", text: "The SMTP client waits for the reply to each MAIL and RCPT command before issuing the next. The send path uses sequential envelope commands.", source: source + "smtp/smtp.go#L223-L246" },
   headline: "A quotation for the buyer and the warehouse",
   situations: [
     {
@@ -29,6 +29,12 @@ export default {
     },
   ],
   evidence: {
+    requireTls: provided("go-mail TLS policy", "Use TLSMandatory with the SMTP client. It is also the default policy in this release.", source + "client.go#L31-L44"),
+    verifyIdentity: provided("Go TLS client", "The default tls.Config supplies the relay’s ServerName and leaves Go’s normal trust and hostname verification enabled.", source + "client.go#L308-L325", [{ label: "Go TLS verification", url: "https://pkg.go.dev/crypto/tls#Config" }]),
+    pinSet: external("Application tls.Config", "WithTLSConfig accepts a custom Go TLS policy. An application can add VerifyConnection to check its own set of SPKI hashes.", source + "client.go#L524-L541", [{ label: "Go TLS callbacks", url: "https://pkg.go.dev/crypto/tls#Config" }]),
+    capabilities: provided("go-mail smtp.Client", "Call DialToSMTPClientWithContext to obtain the connected client. Extension looks up an advertised capability and its parameter.", source + "smtp/smtp.go#L586-L605"),
+    tryEnvelope: provided("go-mail smtp.Client", "Mail, Rcpt and Reset let a caller collect the relay’s responses without opening a DATA writer.", source + "smtp/smtp.go#L404-L455", [{ label: "Reset", url: source + "smtp/smtp.go#L605-L615" }]),
+    customCommand: provided("go-mail text protocol connection", "The SMTP client exports Text for extensions. Use its textproto command and response methods on that connection.", source + "smtp/smtp.go#L46-L56", [{ label: "Go text protocol commands", url: "https://pkg.go.dev/net/textproto#Conn.Cmd" }]),
     smtpUtf8: provided("go-mail SMTP client", "The SMTP client adds `SMTPUTF8` to MAIL FROM when the relay advertises support, unless explicitly disabled.", source + "smtp/smtp.go#L395-L425"),
     dsn: provided("go-mail DSN options", "`WithDSN` requests notifications. Set RET for the envelope and NOTIFY for the recipients when the relay advertises DSN.", api + "#WithDSN"),
     binaryMime: external("go-mail SMTP DATA", "The transport opens a DATA writer. Encode a binary attachment for MIME delivery. Sending binary MIME over BDAT requires another transport.", source + "smtp/smtp.go#L487-L512"),

@@ -22,7 +22,7 @@ description: "Compare Simple Java Mail with Jakarta Mail, Spring Mail, and Apach
 
     <section id="profiles" class="profiles ruled-section">
       <div class="shell">
-        <header class="section-heading split-heading"><div><p class="eyebrow">At a glance</p><h2>Four libraries, four different jobs</h2></div><p>The difference is not only how high-level the API is. It is also which email problems the library already solves.</p></header>
+        <header class="section-heading split-heading"><div><p class="eyebrow">At a glance</p><h2>Four main Java libraries, four different jobs</h2></div><p>The difference is not only how high-level the API is. It is also which email problems the library already solves.</p></header>
         <div class="profile-list">
           <article class="profile-low"><small class="profile-status">Low-level SMTP toolkit</small><h3>Jakarta Mail / Angus Mail</h3><p><span>The standard low-level foundational SDK for MIME messages and SMTP transport.</span><span class="profile-contrast">Does <em>not</em> support DKIM, S/MIME, connection pooling, or batch delivery out of the box.</span></p><a href="#responsibility-matrix">Compare</a></article>
           <article class="profile-basic"><small class="profile-status">Spring integration</small><h3>Spring Mail</h3><p>Spring's <code>JavaMailSender</code>, <code>MailException</code>, and <code>MimeMessageHelper</code>. It fits naturally when the rest of the application already uses those APIs.</p><a href="#responsibility-matrix">Compare</a></article>
@@ -36,16 +36,54 @@ description: "Compare Simple Java Mail with Jakarta Mail, Spring Mail, and Apach
       <div class="shell">
         <header class="section-heading">
           <h2 id="java-radar-heading">Compare SMTP capabilities</h2>
-          <p>The chart counts capabilities supplied by each stack, including its SMTP provider and first-party mail integrations. The responsibility table below shows what your application needs to wire up.</p>
+          <p>Compare 25 checks in eight areas, including TLS defaults, recipient checks before upload and negotiated PIPELINING. The evidence names the library or provider API you would use. The responsibility table below shows what your application needs to wire up.</p>
         </header>
         {{> components/smtp-comparison smtpComparison.java}}
       </div>
     </section>
     <script type="module" src="/scripts/smtp-comparison.js"></script>
 
+    <section id="smtp-tradeoffs" class="matrix-section ruled-section" aria-labelledby="smtp-tradeoffs-title">
+      <div class="shell">
+        <header class="section-heading"><h2 id="smtp-tradeoffs-title">Vert.x, Chilkat, and Simple Java Mail</h2></header>
+        <div class="comparison-table-wrap" tabindex="0" aria-label="Scrollable SMTP trade-offs table">
+          <table class="comparison-table smtp-tradeoffs-table" aria-labelledby="smtp-tradeoffs-title">
+            <thead><tr><th scope="col">When this matters</th><th scope="col">Eclipse Vert.x Mail Client</th><th scope="col">Chilkat MailMan</th><th scope="col">Simple Java Mail</th></tr></thead>
+            <tbody>
+              <tr>
+                <th scope="row">Send from an event loop or through a shared pool</th>
+                <td>Vert.x runs SMTP asynchronously and can share named pools. The send returns a future. <a href="https://vertx.io/docs/vertx-mail-client/java/">Vert.x guide</a></td>
+                <td>Chilkat2 Java calls run synchronously. Each MailMan can reuse its SMTP connection. Use your own executor for concurrent work. <a href="https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SendEmail">MailMan send</a></td>
+                <td>The Mailer manages worker execution, connection reuse, sending limits and configured connection failover. <a href="/sending-and-execution.html">Sending and execution</a></td>
+              </tr>
+              <tr>
+                <th scope="row">Act on a refused recipient or a lost final reply</th>
+                <td>With partial sending enabled, the result lists accepted addresses. Work back from the original list to find refusals.</td>
+                <td>The SMTP log shows the <code>RCPT TO</code> reply. With <code>AllOrNone</code> enabled and PIPELINING off, a refusal stops the send before content. <a href="https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#AllOrNone">MailMan options</a></td>
+                <td>The receipt includes recipient outcomes and retry guidance. Progress, cancellation, deadlines and optional OpenTelemetry cover the send lifecycle. <a href="/analyzing-send-results.html">Send results</a></td>
+              </tr>
+              <tr>
+                <th scope="row">Inspect or route a TLS connection</th>
+                <td><code>MailConfig</code> exposes Vert.x network options for trust, hostname verification and proxy setup. <a href="https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/MailConfig.java">Vert.x configuration</a></td>
+                <td>MailMan offers SPKI pins, explicit SNI, server certificate retrieval, SSH tunneling and raw commands. Certificate-chain and hostname checks default to off in the assessed Java package. <a href="https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#RequireSslCertVerify">Chilkat TLS settings</a></td>
+                <td>The SMTP probe reports available TLS and certificate identity details. Managed TLS verifies server identity by default. Angus provides HTTP CONNECT through its transport properties. <a href="/debugging.html#section-smtp-capabilities">Connection probe</a></td>
+              </tr>
+              <tr>
+                <th scope="row">Submit finalized MIME to an archive address</th>
+                <td>The checked client constructs MIME from a <code>MailMessage</code>.</td>
+                <td><code>sendMimeBd</code> takes bytes and a separate SMTP envelope. The Java loopback received an extra final CRLF. <a href="https://www.chilkatsoft.com/refdoc/java2_MailManRef.html#SendMimeBd">MailMan MIME send</a></td>
+                <td>Exact EML keeps the finalized bytes and takes an explicit envelope. <a href="/email-conversion.html#section-exact-eml">Exact EML</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="matrix-note">Read the source links under the radar for each checked version and the <a href="https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.md#what-the-chilkat-loopback-showed">Chilkat Java loopback observations</a>.</p>
+      </div>
+    </section>
+
     <section id="responsibility-matrix" class="matrix-section ruled-section">
       <div class="shell wide-shell">
-        <header class="section-heading split-heading"><div><p class="eyebrow">Side by side</p><h2>What does each option handle for you?</h2></div><div class="matrix-legend"><span><i class="state built"></i>High-level support</span><span><i class="state helper"></i>Helper / integration</span><span><i class="state owned"></i>Your code handles it</span></div></header>
+        <header class="section-heading split-heading"><div><p class="eyebrow">Side by side</p><h2>Java mail APIs built around Jakarta Mail</h2></div><div class="matrix-legend"><span><i class="state built"></i>High-level support</span><span><i class="state helper"></i>Helper / integration</span><span><i class="state owned"></i>Your code handles it</span></div></header>
         <div class="comparison-table-wrap" tabindex="0" aria-label="Scrollable comparison table">
           <table class="comparison-table">
             <thead><tr><th>What needs handling</th><th>Jakarta Mail / Angus <a class="project-home-link" href="https://eclipse-ee4j.github.io/angus-mail/" target="_blank" rel="nofollow noopener" aria-label="Open the Angus Mail project home">↗</a></th><th>Spring Mail <a class="project-home-link" href="https://docs.spring.io/spring-framework/reference/integration/email.html" target="_blank" rel="nofollow noopener" aria-label="Open the Spring Mail project home">↗</a></th><th>Commons Email <a class="project-home-link" href="https://commons.apache.org/proper/commons-email/" target="_blank" rel="nofollow noopener" aria-label="Open the Apache Commons Email project home">↗</a></th><th>Simple Java Mail <a class="project-home-link" href="https://github.com/bbottema/simple-java-mail" target="_blank" rel="nofollow noopener" aria-label="Open the Simple Java Mail project home">↗</a></th></tr></thead>

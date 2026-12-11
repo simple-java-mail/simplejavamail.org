@@ -51,7 +51,7 @@ function initializeComparison(root: HTMLElement): void {
     const target = fragment ? document.getElementById(fragment.slice(1)) : null;
     const details = target?.closest('details');
     if (details && root.contains(details)) {
-      if (link?.matches('.world-axis, .world-score')) {
+      if (link?.matches('.world-axis, .world-score, .world-open-point')) {
         for (const other of root.querySelectorAll<HTMLDetailsElement>('details.world-spoke[open]')) {
           if (other !== details) other.open = false;
         }
