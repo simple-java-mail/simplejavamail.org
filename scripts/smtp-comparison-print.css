@@ -1,0 +1,73 @@
+@page {
+  size: A4 landscape;
+  margin: 13mm 12mm 12mm;
+  @top-left {
+    content: "SIMPLE JAVA MAIL   /   SMTP RESEARCH";
+    color: #00666a;
+    font: bold 8pt system-ui;
+  }
+  @bottom-right {
+    content: counter(page);
+    color: #47626b;
+    font: 8pt system-ui;
+  }
+}
+
+body {
+  margin: 0;
+  color: #243e46;
+  font: 10pt/1.35 Calibri, system-ui, sans-serif;
+  font-variant-ligatures: none;
+}
+
+.page { break-before: page; border-top: 1px solid #bacbcc; padding-top: 4mm; }
+.page:first-child { break-before: auto; }
+h1, h2, h3 { color: #132d34; break-after: avoid; }
+h1 { margin: 8mm 0 4mm; font-size: 30pt; }
+h2 { margin: 0 0 3mm; font-size: 23pt; }
+h3 { margin: 3mm 0 1mm; font-size: 13pt; }
+p { margin: 0 0 2.5mm; orphans: 2; widows: 2; }
+a { color: #00666a; }
+code { font: 0.9em Consolas, monospace; overflow-wrap: anywhere; }
+table { width: 100%; margin: 0 0 3mm; border-collapse: collapse; font-size: 9pt; }
+tr { break-inside: avoid; }
+th, td { padding: 1.1mm 1.5mm; border-bottom: 1px solid #bacbcc; vertical-align: top; text-align: left; }
+th { background: #e5f0ef; color: #132d34; }
+tbody tr:nth-child(even) { background: #f5f8f7; }
+* { print-color-adjust: exact; }
+
+#comparison-method th, #comparison-method td { padding-block: 0.9mm; }
+
+[data-profile] { font-size: 8.5pt; line-height: 1.2; }
+[data-profile] h2 { margin-bottom: 1.5mm; font-size: 21pt; }
+[data-profile] p { margin-bottom: 1.5mm; }
+[data-profile] h3 { margin: 1.2mm 0 0.7mm; font-size: 10.5pt; }
+[data-profile] table { margin-bottom: 1mm; font-size: 8.3pt; }
+[data-profile] th, [data-profile] td { padding-block: 0.35mm; }
+[data-profile] td:first-child { width: 23%; }
+[data-profile] td:nth-child(2) { width: 12%; }
+[data-profile] .sources { color: #47626b; }
+
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2mm; margin-top: 2mm; }
+figure { margin: 0; padding: 2mm 3mm; background: #f5f8f7; break-inside: avoid; }
+figure h3 { margin: 0; }
+figure svg { display: block; width: auto; height: 54mm; margin: 0 auto; overflow: visible; }
+.charts--2 svg { height: 78mm; }
+figcaption { font-size: 8pt; color: #47626b; }
+.growth-changes { display: flex; flex-wrap: wrap; gap: 1mm 3mm; }
+.legend { display: flex; flex-wrap: wrap; gap: 4mm; font-size: 8.5pt; }
+.legend span { border-top: 2px solid #00666a; }
+.legend span + span { border-top: 2px dashed #944620; }
+.grid { fill: none; stroke: #bacbcc; stroke-width: 0.8; }
+.trace { fill: none; stroke-width: 2.1; stroke-linejoin: round; }
+.series-0 { stroke: #00666a; }
+.series-1 { stroke: #944620; }
+.trace.series-1 { stroke-dasharray: 4 3; }
+.open { fill: #fff; stroke-width: 1.7; }
+.labels { font-size: 12px; fill: #132d34; }
+.ticks { font: 9px "Segoe UI Symbol", sans-serif; fill: #132d34; stroke: #f5f8f7; stroke-width: 2.5; paint-order: stroke; }
+
+@media screen {
+  body { max-width: 273mm; margin: 8mm auto; padding: 0 4mm; }
+  .page { margin-bottom: 8mm; }
+}

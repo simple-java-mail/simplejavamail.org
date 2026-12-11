@@ -8,6 +8,19 @@ Publish the 10.0.0 website, Journal series and comments only after the Simple Ja
 
 The Terraform migration and comments backend are already deployed. [#759](https://github.com/bbottema/simple-java-mail/issues/759) on the [10.0.0 Project board](https://github.com/users/bbottema/projects/1) tracks the remaining launch work: deployment health, public Journal/comments checks, Google OAuth Production, authentication, moderation and notifications. Complete that item before closing the 10.0.0 milestone.
 
+### SMTP comparisons
+
+Update the affected check in `src/_data/smtpComparison.mjs` or the matching profile under `src/_lib/smtp-peers/` when capability evidence changes. Both comparison pages and the SJM 10 Journal figure use the same checks and score calculation. At release, confirm the Journal’s release-day assumptions against the exact SJM and Angus versions that ship, including PIPELINING, and update the assessed profiles when their versions change.
+
+From the website checkout, regenerate the scorecard, radars and evidence tables in the research Markdown. Use `--check` in place of `--write` to detect stale generated sections.
+
+```sh
+node scripts/update-smtp-comparison.mjs ../docs/research/simple-java-mail-world-class-smtp-research.md --write
+node scripts/render-smtp-comparison.mjs ../docs/research/simple-java-mail-world-class-smtp-research.md comparison-print.html
+```
+
+Open the print HTML in Edge or Chrome and use Save as PDF at 100% scale with browser headers and footers off. Replace the research PDF in place and verify its scorecard and release-day charts against the website.
+
 ## Every library release
 
 - [ ] Update `version` in `src/_data/site.json`.

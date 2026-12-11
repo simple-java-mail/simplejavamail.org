@@ -1,0 +1,18 @@
+.smtp-growth-rating {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.15em;
+  font-family: "Segoe UI Symbol", system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.smtp-growth-stars {
+  display: inline-flex;
+}
+
+.smtp-growth-stars > svg {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
