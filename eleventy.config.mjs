@@ -49,6 +49,22 @@ function runPagefind(outputDirectory) {
   console.warn(`${message} The development server will continue.`);
 }
 
+export function configureLess(eleventyConfig) {
+  eleventyConfig.addTemplateFormats("less");
+  eleventyConfig.addExtension("less", {
+    outputFileExtension: "css",
+    useLayouts: false,
+    // A watch rebuild can include a changed import and a changed page. The compile cache sees only the last changed path.
+    compileOptions: { cache: process.env.ELEVENTY_RUN_MODE === "build" },
+    compile: async function (inputContent, inputPath) {
+      const rendered = await less.render(inputContent, { filename: path.resolve(inputPath) });
+      this.addDependencies(inputPath, rendered.imports);
+      const processed = await postcss([autoprefixer]).process(rendered.css, { from: inputPath, map: false });
+      return () => processed.css;
+    },
+  });
+}
+
 export default function (eleventyConfig) {
   const markdown = createMarkdownLibrary();
   eleventyConfig.setLibrary("md", markdown);
@@ -84,17 +100,7 @@ export default function (eleventyConfig) {
     return enforceArticlePolicy(markdown, content, filename);
   });
 
-  eleventyConfig.addTemplateFormats("less");
-  eleventyConfig.addExtension("less", {
-    outputFileExtension: "css",
-    useLayouts: false,
-    compile: async function (inputContent, inputPath) {
-      const rendered = await less.render(inputContent, { filename: path.resolve(inputPath) });
-      this.addDependencies(inputPath, rendered.imports);
-      const processed = await postcss([autoprefixer]).process(rendered.css, { from: inputPath, map: false });
-      return () => processed.css;
-    },
-  });
+  configureLess(eleventyConfig);
 
   eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
   eleventyConfig.addPassthroughCopy({ "src/lib": "assets/lib" });

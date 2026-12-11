@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, unlinkSync, rmdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { before, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import Eleventy from "@11ty/eleventy";
 import { DomUtils, parseDocument } from "htmlparser2";
 
@@ -236,4 +239,40 @@ test("comparison source links resolve to the published internal docs and anchors
       assert.ok(byId(checked.get(url.pathname), decodeURIComponent(url.hash.slice(1))), raw);
     }
   }
+});
+
+test("a development rebuild refreshes an imported LESS file alongside a page edit", async t => {
+  const project = fileURLToPath(new URL("../", import.meta.url));
+  const fixture = mkdtempSync(path.join(project, ".less-watch-"));
+  const config = path.join(fixture, "eleventy.config.mjs");
+  const entry = path.join(fixture, "radar.less");
+  const palette = path.join(fixture, "palette.less");
+  const page = path.join(fixture, "index.md");
+  t.after(() => {
+    for (const filename of [config, entry, palette, page]) unlinkSync(filename);
+    rmdirSync(fixture);
+  });
+  const siteConfig = new URL("../eleventy.config.mjs", import.meta.url).href;
+  writeFileSync(config, `export { configureLess as default } from ${JSON.stringify(siteConfig)};`);
+  writeFileSync(entry, '@import "palette.less";\n.radar { color: @peer-color; }');
+  writeFileSync(palette, "@peer-color: #111111;");
+  writeFileSync(page, "# Initial page");
+
+  const site = new Eleventy(path.relative(project, fixture), "dist", {
+    runMode: "serve",
+    quietMode: true,
+    configPath: path.relative(project, config).split(path.sep).join("/"),
+  });
+  const css = async () => (await site.toJSON()).find(result => result.url === "/radar.css").content;
+  assert.match(await css(), /color: #111111/);
+
+  writeFileSync(palette, "@peer-color: #222222;");
+  writeFileSync(page, "# Edited page");
+  // Eleventy records the last change when a page and a LESS import share a watch batch.
+  for (const filename of [palette, page]) {
+    await site.config.events.emit("eleventy#templateModified", path.relative(project, filename));
+  }
+  await site.restart();
+  await site.init();
+  assert.match(await css(), /color: #222222/);
 });
