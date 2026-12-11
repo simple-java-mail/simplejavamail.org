@@ -7,11 +7,9 @@ Modernization: full visual and structural redesign on the upgraded static-site s
 
 ## Capabilities discovery
 
-The [implemented discovery structure](capabilities-discovery.md) keeps Capabilities at `/features.html`, extracts two task guides, and shares capability data across the homepage, catalogue and guide navigation. It incorporates the [independent Claude review](capabilities-discovery-claude-review.md) and the subsequent route decisions. Use cases remains a compatibility route.
+The [discovery structure](capabilities-discovery.md) keeps Capabilities at `/features.html`, gives common tasks their own guides, and shares capability data across the homepage, catalogue and guide navigation. Use cases remains a compatibility route.
 
-The [implementation repair and holistic review](capabilities-implementation-review-followup.md) records the Claude findings, structural regression coverage, rendered walkthroughs and the remaining editorial work.
-
-The [documentation copy backlog](docs-copy-backlog.md) tracks the sections flagged for dense prose and the proposed fixes.
+Start each guide with the task the reader came to do. Follow practical examples with the details and safety guidance they need, and keep upgrade history in migration notes. Preserve existing links and anchors when moving material.
 
 ## Workload field guide
 

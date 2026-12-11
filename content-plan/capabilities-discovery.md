@@ -1,11 +1,6 @@
 # Capabilities and documentation discovery
 
-Status: implemented locally and verified
-Date: 2026-11-14
-Review: [Independent Claude assessment](capabilities-discovery-claude-review.md)
-Implementation review: [Claude findings](capabilities-implementation-claude-review.md) and [repairs and holistic review](capabilities-implementation-review-followup.md)
-
-## Agreed structure
+## Site structure
 
 Capabilities remains at `/features.html`, preserving the established discovery URL. Detailed instructions now live in `/email-composition.html` (Building emails), `/email-conversion.html` (Converting and inspecting email), and the existing focused guides. `/use-cases.html` is a noindex compatibility page. No separate capabilities slug is introduced.
 
@@ -68,12 +63,6 @@ The website check includes capability validation, guide/demonstration coverage, 
 
 Required development checks are `npm run check`, `npm run build`, `node scripts/verify-links.js internal --no-build`, `npm run verifyIndexability`, and `node scripts/verify-capabilities.mjs`.
 
-Review at 360px and 1280px. Exercise relay recovery to its runnable example, signed supplied-mail inspection, sending limits, guide-to-family navigation without the sidebar, old Features/Use cases bookmarks, and the first-email route. Check failover, DKIM and sending-limit searches for useful canonical-guide results.
+Review at 360px and 1280px. Use the keyboard to reach the catalogue and Docs dropdown. Exercise relay recovery to its runnable example, signed supplied-mail inspection, sending limits, guide-to-family navigation without the sidebar, and the first-email route. Check old Features and Use cases bookmarks with query parameters and use Back after following the redirects. Check failover, DKIM and sending-limit searches for useful canonical-guide results.
 
 Keep future additions in the shared inventory and focused guides. Module badges apply to the feature requiring the dependency; ordinary message construction, async sends and simple batches must not acquire optional-module requirements. Publishing is a separate action.
-
-## Verification record
-
-After the implementation review, the configured website check passed with 143 cases, along with TypeScript/template checks, the production build, internal links and indexability. Built coverage resolves all 66 catalogue entries and the 80 captured legacy fragments. All 17 family guides receive structural checks. The published 40-anchor baseline was independently re-fetched and matched the fixture.
-
-Browser walkthroughs covered 360px/1280px layouts, the repaired Security/Configuration/Conversion sections, keyboard traversal, recovery to its demonstration, guide-to-family navigation without the sidebar, representative old bookmarks with query parameters, back navigation, and failover/DKIM/sending-limit search results. Catalogue and directory anchors now use one header offset. No-JavaScript fallbacks are covered by rendering checks. See the [follow-up review](capabilities-implementation-review-followup.md) for the remaining editorial recommendation and evidence limits. The implementation is local; no site deployment was performed.

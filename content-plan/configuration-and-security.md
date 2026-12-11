@@ -4,11 +4,9 @@ Routes: `/configuration.html` and `/security.html`
 Role: explain where shared mailer settings and security settings belong
 Primary audience: teams preparing production mailers
 
-## Current-documentation copy pass
+## Maintaining current guidance
 
-Approved 2026-11-14: revise Configuration, Security and Converting and inspecting email as current reference material. Consolidate repeated proxy, configuration and protection explanations; group received-mail details by topic; retain examples, public anchors, dependency requirements, stream ownership, timing, errors and protection limits. Put comparisons with previous releases and older serialized forms in the 10.0.0 migration notes, using existing entries where they already cover the change. Keep current fallback behavior in the guides whenever callers still need it.
-
-Implemented locally; see the [copy-pass record](capabilities-implementation-review-followup.md#current-documentation-copy-pass) for preservation checks and verification.
+Keep Configuration, Security and Converting and inspecting email focused on current behavior. Consolidate repeated proxy, configuration and protection explanations, and group received-mail details by topic. Retain examples, public anchors, dependency requirements, stream ownership, timing, errors and protection limits. Use migration notes for changes from earlier releases and older serialized forms. Keep current fallback behavior alongside the API that uses it.
 
 ## Configuration page
 
