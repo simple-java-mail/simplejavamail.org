@@ -87,7 +87,7 @@ The worker sets `ConnectionConfig.Builder.withSmtpClientHostname("correspondence
 1. **Check the inputs with `preflight`.** Supply your profile, expected account, region, unique run name, existing verified SES domain and sender. Start from the [cloud runner command](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns/aws-correspondence#actual-cloud-lane).
 2. **Review `plan`.** It validates the proposed changes before provisioning. The runner provisions resources for this run and treats your existing SES identity, DNS, suppression settings and production feedback routes as read-only.
 3. **Run `deploy`, then `scenario`.** Both formats deploy the same worker pinned to an ECR image digest. The scenario addresses the SES mailbox simulator. Check submission, feedback and stored archive hashes. Partner decryption needs its own test.
-4. **Check `status`, then run `destroy` when finished.** Keep the saved run details for the cleanup steps below. The dated verification record in the [workbench notes](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/VERIFICATION.md) shows what was deployed and cleaned up.
+4. **Check `status`, then run `destroy` when finished.** Keep the saved run details for the cleanup steps below. The original prototype notes show what was deployed and removed. [AWS prototype results](https://github.com/bbottema/simple-java-mail/blob/8d42f1d8928fe0508d852aeb1de306a95e5f5723/tools/integration-patterns/VERIFICATION.md#actual-aws-prototype)
 
 <details class="doc-disclosure">
 <summary>Resources and credential storage</summary>
