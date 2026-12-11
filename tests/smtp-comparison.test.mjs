@@ -5,9 +5,11 @@ import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import Eleventy from "@11ty/eleventy";
 import { DomUtils, parseDocument } from "htmlparser2";
+import smtpComparison from "../src/_data/smtpComparison.mjs";
 
 const world = "/smtp-libraries-across-languages.html";
 const java = "/feature-matrix.html";
+const releaseJournal = "/journal/so-lets-discuss-simple-java-mail-10.html";
 const researchPdf = "https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/docs/research/simple-java-mail-world-class-smtp-research.pdf";
 const pages = new Map();
 const all = (root, predicate) => DomUtils.findAll(predicate, root.children);
@@ -222,6 +224,46 @@ test("the Toolbox completes the three integration checks on both comparisons", (
     assert.ok(sources.includes("/integration-toolbox.html#section-hand-off-mail"));
     assert.ok(sources.includes("/patterns/transaction-outbox.html#follow-one-job"));
   }
+});
+
+test("the release-day growth radars use the comparison axes and count one extra Angus SMTP check", () => {
+  const doc = parseDocument(pages.get(releaseJournal));
+  const figure = byId(doc, "capability-growth");
+  assert.ok(figure);
+  assert.deepEqual(byTag(figure, "a").map(link => [textOf(link), link.attribs.href]), [
+    ["competitor", world + "#comparison-chart"],
+  ]);
+  assert.ok(byId(parseDocument(pages.get(world)), "comparison-chart"));
+  assert.equal(byTag(figure, "ul").length, 0);
+  const chart = parseDocument(pages.get(java));
+  const names = byClass(chart, "world-axis").map(textOf);
+  const panels = byClass(figure, "journal-growth-panel");
+  assert.deepEqual(panels.map(libraryId), ["sjm", "angus"]);
+  const ringPoints = byTag(byClass(chart, "world-grid")[0], "polygon").map(polygon => polygon.attribs.points);
+  for (const panel of panels) {
+    assert.deepEqual(byTag(byClass(panel, "journal-growth-labels")[0], "text").map(textOf), names);
+    assert.deepEqual(byTag(byClass(panel, "journal-growth-grid")[0], "polygon").map(polygon => polygon.attribs.points), ringPoints);
+    assert.deepEqual(byTag(byTag(panel, "svg")[0], "text").map(textOf), names);
+  }
+  const trace = (root, name) => byClass(root, name)[0].attribs.points.split(" ");
+  const [sjm, angus] = panels;
+  assert.equal(trace(angus, "journal-growth-before")[0], "0,-51");
+  for (const panel of panels) assert.equal(trace(panel, "journal-growth-after")[0], "0,-76.5");
+  assert.deepEqual(trace(angus, "journal-growth-after").slice(1), smtpComparison.java.reference.points.split(" ").slice(1));
+  assert.deepEqual(trace(sjm, "journal-growth-after").slice(1), smtpComparison.world.reference.points.split(" ").slice(1));
+  const [outline] = byClass(sjm, "journal-growth-competitors").filter(item => item.name === "polygon");
+  assert.equal(outline.attribs.fill, "none");
+  assert.ok(byId(sjm, "growth-sjm-rainbow"));
+  assert.equal(outline.attribs.stroke, "url(#growth-sjm-rainbow)");
+  assert.ok(outline.parent.children.indexOf(outline) < outline.parent.children.indexOf(byClass(sjm, "journal-growth-after")[0]));
+  assert.equal(byClass(angus, "journal-growth-competitors").length, 0);
+  const alternatives = [...smtpComparison.world.peers, ...smtpComparison.java.libraries.filter(library => library.id !== "sjm")];
+  const highestPerSpoke = names.map((_, index) =>
+    alternatives.reduce((best, library) => library.areas[index].count > best.count ? library.areas[index] : best, { count: -1 })
+  );
+  assert.equal(outline.attribs.points, highestPerSpoke.map(({ point }) => `${point.x},${point.y}`).join(" "));
+  assert.equal(textOf(byId(angus, "growth-angus-changes")), "SMTP: 1.5 stars to 2.25 stars.");
+  assert.match(textOf(byId(sjm, "growth-sjm-changes")), /Recovery: 1 star to 3 stars\./);
 });
 
 test("the PIPELINING score follows the assessed send path, with separate evidence for binary content", () => {

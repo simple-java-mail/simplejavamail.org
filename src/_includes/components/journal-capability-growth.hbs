@@ -1,0 +1,51 @@
+<figure class="journal-capability-growth" id="capability-growth" aria-labelledby="growth-caption">
+  <div class="journal-growth-panels">
+    {{#each panels}}
+      <div class="journal-growth-panel" data-library="{{id}}">
+        <p class="journal-growth-title">{{title}}</p>
+        <svg viewBox="-201 -136 402 272" role="img" aria-labelledby="growth-{{id}}-title" aria-describedby="growth-{{id}}-changes">
+          <title id="growth-{{id}}-title">{{title}} capability growth</title>
+          <desc id="growth-{{id}}-changes">{{#each changes}}{{short}}: {{before.label}} to {{after.label}}. {{else}}Same scores on every spoke.{{/each}}{{#if competitorOutline}} Highest competitor scores: {{competitorOutline.summary}}.{{/if}}</desc>
+          {{#if competitorOutline}}
+            <defs>
+              <linearGradient id="growth-{{id}}-rainbow" x1="-102" x2="102" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#d4354b"/>
+                <stop offset="17%" stop-color="#c46805"/>
+                <stop offset="33%" stop-color="#987600"/>
+                <stop offset="50%" stop-color="#168151"/>
+                <stop offset="67%" stop-color="#087c99"/>
+                <stop offset="83%" stop-color="#4777d7"/>
+                <stop offset="100%" stop-color="#9854c7"/>
+              </linearGradient>
+            </defs>
+          {{/if}}
+          <g class="journal-growth-grid">
+            {{#each ../rings}}<polygon points="{{points}}"/>{{/each}}
+            {{#each ../spokes}}<line x1="0" y1="0" x2="{{end.x}}" y2="{{end.y}}"/>{{/each}}
+          </g>
+          {{#if competitorOutline}}
+            <polygon class="journal-growth-competitors" points="{{competitorOutline.points}}" fill="none" stroke="url(#growth-{{id}}-rainbow)"/>
+          {{/if}}
+          <polygon class="journal-growth-after" points="{{after.points}}"/>
+          <polygon class="journal-growth-before" points="{{before.points}}"/>
+          <g class="journal-growth-labels" dominant-baseline="central">
+            {{#each ../spokes}}<text x="{{label.x}}" y="{{label.y}}" text-anchor="{{anchor}}">{{short}}</text>{{/each}}
+          </g>
+        </svg>
+        <div class="journal-growth-legend">
+          <span class="journal-growth-key journal-growth-key--before">{{before.name}} <small>{{before.version}}</small></span>
+          <span class="journal-growth-key journal-growth-key--after">{{after.name}} <small>{{after.version}}</small></span>
+          {{#if competitorOutline}}
+            <span class="journal-growth-competitor-key">
+              <svg viewBox="-102 -4 204 8" preserveAspectRatio="none" aria-hidden="true">
+                <line class="journal-growth-competitors" x1="-102" x2="102" y1="0" y2="0" stroke="url(#growth-{{id}}-rainbow)"/>
+              </svg>
+              <span>Best <a href="/smtp-libraries-across-languages.html#comparison-chart">competitor</a> score on each spoke</span>
+            </span>
+          {{/if}}
+        </div>
+      </div>
+    {{/each}}
+  </div>
+  <figcaption id="growth-caption">I used the same checks for both libraries. The solid lines show the versions used for the SJM 10 release. PIPELINING raises the SMTP score in both. The BDAT, EHLO and TLS fixes improve behavior that Angus already offered.</figcaption>
+</figure>

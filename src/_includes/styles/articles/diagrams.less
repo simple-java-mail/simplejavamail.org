@@ -1,3 +1,68 @@
+.journal-prose .journal-capability-growth {
+  margin: @space-lg 0 @space-sm;
+  scroll-margin-top: calc(@header-h + @space-sm);
+
+  .journal-growth-panels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: @space-sm;
+  }
+
+  .journal-growth-panel {
+    min-width: 0;
+    padding: @space-sm;
+    border: 1px solid @line;
+    border-top: 3px solid @teal;
+    background: @surface;
+  }
+
+  .journal-growth-title {
+    margin: 0;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .journal-growth-panel > svg { display: block; width: 100%; max-width: 25rem; height: auto; margin: auto; }
+  .journal-growth-grid { fill: none; stroke: color-mix(in srgb, @steel 55%, @surface); stroke-width: 0.8; }
+  .journal-growth-after { fill: @teal-deep; fill-opacity: 0.14; stroke: @teal-deep; stroke-width: 2.4; stroke-linejoin: round; }
+  .journal-growth-before { fill: none; stroke: @steel; stroke-width: 1.65; stroke-dasharray: 4 3; stroke-linejoin: round; }
+  .journal-growth-competitors {
+    stroke-width: 4.5;
+    stroke-dasharray: 6 3;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .journal-growth-labels { fill: @ink; font: 600 12.5px @font-sans; }
+
+  .journal-growth-legend {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: @space-xs;
+  }
+
+  .journal-growth-key {
+    padding-top: @space-2xs;
+    border-top: 2px solid @teal-deep;
+    color: @teal-deep;
+    font-size: 0.88rem;
+    font-weight: 600;
+    &--before { border-top-style: dashed; border-top-color: @steel; color: @ink; }
+    small { display: block; color: @steel; font-weight: 400; }
+  }
+
+  .journal-growth-competitor-key {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: @space-xs;
+    color: @steel;
+    font-size: 0.78rem;
+
+    svg { flex: none; width: 2.2rem; height: 0.5rem; }
+    .journal-growth-competitors { stroke-width: 3; }
+  }
+}
+
 .journal-prose .journal-diagram { margin: @space-lg 0; }
 .journal-prose h2 + .journal-diagram { margin-top: 0; }
 .journal-prose pre.mermaid {

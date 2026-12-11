@@ -4,6 +4,7 @@ description: "As my spare time got scarcer, I set aside some changes I'd have lo
 date: "2026-12-06"
 category: "Maintainer practice"
 mermaid: true
+templateEngineOverride: hbs,md
 typora-root-url: ..
 typora-copy-images-to: ../assets/journal/articles/so-lets-discuss-simple-java-mail-10
 ---
@@ -239,7 +240,9 @@ block-beta
 
 ## After the explosion
 
-I [went back over the comparison](https://github.com/bbottema/simple-java-mail/blob/744853c6ba5efaf12c2fd2fa0e3197f43d918414/docs/archive/simple-java-mail-world-class-smtp-progress-report-v1.md) and came away thinking version 10 could stand alongside the libraries that raised my expectations.
+I went back over the comparison and came away thinking version 10 could stand alongside the libraries that raised my expectations.
+
+{{> components/journal-capability-growth smtpComparison.growth}}
 
 Reading my old reply about PIPELINING feels a little strange now. I expected somebody working on the mail transport to make that change one day. It still takes me a moment to get used to the fact that somebody turned out to be me.
 

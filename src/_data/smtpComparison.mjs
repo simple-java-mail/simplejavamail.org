@@ -11,6 +11,7 @@ import chilkat from "../_lib/smtp-peers/chilkat.mjs";
 import angus, { angus205 } from "../_lib/smtp-peers/angus.mjs";
 import springMail from "../_lib/smtp-peers/spring-mail.mjs";
 import commonsEmail from "../_lib/smtp-peers/commons-email.mjs";
+import sjm9 from "../_lib/smtp-peers/sjm-9.mjs";
 import { provided, external, pipelineEvidence } from "../_lib/smtp-peers/evidence.mjs";
 
 const uncertain = "/analyzing-send-results.html#section-unknown-acceptance";
@@ -185,6 +186,18 @@ const sjm = {
   evidence: Object.fromEntries(axes.flatMap(axis => axis.checks.map(check => [check.key, check.sjm]))),
 };
 
+// The Journal projects the 10.0.0 release with the upstream change included.
+// Keep the assessed profiles separate until the corresponding versions provide it.
+const pipelineAtRelease = { ...sjm.pipeline, status: "provided" };
+const angusForSjm10 = {
+  ...angus,
+  pipeline: pipelineAtRelease,
+};
+const sjmForRelease = {
+  ...sjm,
+  pipeline: pipelineAtRelease,
+};
+
 const ringSpacing = 34;
 function radarPoint(axisIndex, radius) {
   const angle = axisIndex * 2 * Math.PI / axes.length;
@@ -253,6 +266,35 @@ function buildComparison(reference, peers, selected) {
   return { reference: libraries[0], libraries, peers: libraries.slice(1), spokes: scoredSpokes, rings, selectionNote };
 }
 
+function growthRating({ count, total, fraction }) {
+  const score = 3 * fraction;
+  const stars = Array.from({ length: Math.ceil(score) }, (_, index) => ({
+    width: Number((20 * Math.min(1, score - index)).toFixed(3)),
+  }));
+  return {
+    checks: count + "/" + total,
+    stars,
+    label: Number(score.toFixed(2)) + (score === 1 ? " star" : " stars"),
+  };
+}
+
+function growthPanel(title, beforeName, beforeLibrary, afterName, afterLibrary, afterVersion = afterLibrary.version) {
+  const before = scoreLibrary(beforeLibrary);
+  const after = scoreLibrary(afterLibrary);
+  const changes = after.areas.flatMap((area, index) => {
+    const previous = before.areas[index];
+    if (area.count === previous.count) return [];
+    return [{ short: area.short, before: growthRating(previous), after: growthRating(area) }];
+  });
+  return {
+    id: after.id,
+    title,
+    before: { name: beforeName, version: before.version, points: before.points },
+    after: { name: afterName, version: afterVersion, points: after.points },
+    changes,
+  };
+}
+
 const world = {
   ...buildComparison(sjm, [mailkit, nodemailer, symfony, phpmailer, python, ruby, lettre, goMail, vertx, chilkat], [mailkit, nodemailer]),
   reviewed: "8 December 2026",
@@ -270,7 +312,25 @@ const world = {
 };
 const java = buildComparison(angus, [springMail, commonsEmail, sjm, vertx, chilkat], [springMail, commonsEmail, sjm]);
 
+const competitors = [...world.peers, ...java.libraries.filter(library => library.id !== sjm.id)];
+const highestScores = world.reference.areas.map(({ short, total }, index) => ({
+  short, total, count: Math.max(...competitors.map(library => library.areas[index].count)),
+}));
+const competitorOutline = {
+  points: polygon(highestScores.map(({ count, total }) => count / total)),
+  summary: highestScores.map(({ short, count, total }) => `${short} ${count} of ${total}`).join(", "),
+};
+
 export default {
   world,
   java,
+  growth: {
+    rings,
+    spokes,
+    starPath: "M10 0 12.35 6.76 19.51 6.91 13.8 11.24 15.88 18.09 10 14 4.12 18.09 6.2 11.24 0.49 6.91 7.65 6.76Z",
+    panels: [
+      { ...growthPanel("Simple Java Mail", "SJM <10", sjm9, "SJM ≥10", sjmForRelease), competitorOutline },
+      growthPanel("Eclipse Angus", "Angus before", angus205, "Angus after", angusForSjm10, "with SJM 10"),
+    ],
+  },
 };
