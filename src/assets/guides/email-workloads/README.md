@@ -2,9 +2,38 @@
 
 These are the Java snippets from [When One Email Becomes a Million](https://www.simplejavamail.org/email-workload-field-guide.html).
 
-The examples target the current development API. Use `org.simplejavamail:simple-java-mail`; connection pooling and multiple built-in asynchronous workers also require the optional `org.simplejavamail:batch-module` with the matching version. The source can be compiled on Java 11 or newer with those dependencies. It has no `main` method and sends no mail unless you call its sending methods.
+The examples target the current development API. Use `org.simplejavamail:simple-java-mail`; connection pooling also requires the optional `org.simplejavamail:batch-module` with the matching version. The source can be compiled on Java 11 or newer with those dependencies. It has no `main` method and sends no mail unless you call its sending methods.
 
 `smtpBuilder` parameters are `MailerRegularBuilder` instances obtained from a `SimpleJavaMail` factory and already configured for an authorized SMTP endpoint, credentials and transport strategy. Builder settings are applied before constructing a reusable Mailer. Customer cluster keys come from your application configuration; use distinct keys for unrelated customers and reuse a key only for approved, equivalent relays.
+
+Start with `invoiceDispatcher`. Let `claimInvoice` return the invoice together with a fresh claim token. Both a listener and a scheduled runner can use the same dispatcher because a reservation also implements `AdmissionGrant`.
+
+```java
+var dispatch = FieldGuideExamples.invoiceDispatcher(
+    outbox::claimInvoice, mail.integration().preparer(billing::sign),
+    (job, send) -> pendingWrites.track(billing.track(job, send)),
+    outbox::holdForReview);
+
+var invoices = FieldGuideExamples.registerInvoicesPaused(mailer, dispatch);
+final AutoCloseable arrivals;
+try {
+    arrivals = outbox.onInvoiceArrived(invoices::wakeUp);
+} catch (RuntimeException setupFailure) {
+    invoices.close();
+    throw setupFailure;
+}
+invoices.resume();
+```
+
+Configure a finite queue on the built-in executor first. Register one callback for each workload. Calling `resume()` starts the first check, including any jobs saved during setup. The Mailer provides a place before the dispatcher claims and signs an invoice. When the dispatcher returns `CONTINUE`, the Mailer can offer the next free place. This works even with [one worker and zero waiting places](https://www.simplejavamail.org/sending-and-execution.html#section-inline-completion).
+
+Here the outbox returns a subscription. Unsubscribe with `arrivals.close()` before calling `invoices.closeAsync()`. Once that future completes, the listener has returned all unused grants and its last handler has exited. Retire the other listeners before closing a shared Mailer, then finish the result writes before closing storage. See [listener shutdown](https://www.simplejavamail.org/sending-and-execution.html#section-retiring-a-listener).
+
+If you prefer to wait for an SMTP pool to have room before signing, use [`onAdmissionGrantedWhenPoolHasRoom`](https://www.simplejavamail.org/sending-and-execution.html#section-pool-grant) with the same handler. [RelayDesk](https://www.simplejavamail.org/patterns/relaydesk.html#follow-one-job) uses this approach for support replies.
+
+If a scheduler already tells you when to run, call `FieldGuideExamples.runScheduledTurn(mailer, dispatch)` on each turn instead of installing the listener. It checks the pool and reserves one place before calling `claimInvoice`.
+
+Both entry points give `track` the original claim and a [`MailSubmission`](https://www.simplejavamail.org/analyzing-send-results.html#section-async-results). The [outcome recipe](https://www.simplejavamail.org/integration-toolbox.html#section-track-claim) records any failure and the available SMTP facts against that token. Your application’s `pendingWrites` keeps each write future until it finishes. Signing failures go to `holdForReview`. If a write fails, reconcile that claim before trying another send.
 
 The application constructs each `Email` and supplies an `Iterable<Email>` for a batch. The iterable may load messages lazily. A batch stops at its first failure; a completion observer and your job store must preserve attempted-message results if you need restartable progress.
 

@@ -9,9 +9,12 @@ export const patternDemonstrations = z.array(topic).parse([
   { id: "tenant-routing", title: "Independent customer Mailers", reference: "/smtp-connection-pooling.html", demonstrations: [
     { pattern: "relaydesk", section: "tenant-isolation", label: "Keep customer mail routes separate", scenario: "relaydesk" },
   ] },
+  { id: "dispatch-capacity", title: "Pull work when the Mailer has room", reference: "/sending-and-execution.html#section-pull-dispatch", demonstrations: [
+    { pattern: "relaydesk", section: "tenant-isolation", label: "Leave replies in the outbox while the customer’s pool is busy", scenario: "relaydesk" },
+  ] },
   { id: "sending-limits", title: "Sending limits and shared admission", reference: "/sending-and-execution.html#section-sending-limits", demonstrations: [
     { pattern: "polar-meridian", section: "shared-sending-limits", label: "Coordinate two dispatcher instances", scenario: "polar-meridian" },
-    { pattern: "relaydesk", section: "fair-turns-and-route-replacement", label: "Give customers independent turns", scenario: "relaydesk" },
+    { pattern: "relaydesk", section: "independent-workers-and-route-replacement", label: "Give each customer its own sending capacity", scenario: "relaydesk" },
   ] },
   { id: "connection-failover", title: "Connection failover", reference: "/smtp-connection-failover.html", demonstrations: [
     { pattern: "polar-meridian", section: "failover-and-recovery", label: "Take a relay offline and recover", scenario: "polar-meridian" },

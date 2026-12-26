@@ -82,6 +82,23 @@ test('module requirements are checked on the relevant heading, not anywhere on t
   assert.deepEqual(guideStructureErrors(guide('<h2 id="outlook">Outlook <a class="module-badge">outlook-module</a></h2>'), contract), []);
 });
 
+test('capacity examples register one signal or one grant per listener', () => {
+  const callbacks = new Set();
+  for (const route of ['/sending-and-execution.html', '/integration-toolbox.html']) {
+    const page = render(route);
+    const snippets = page.elements.filter(node => node.name === 'pre').map(node => DomUtils.textContent(node));
+    for (const snippet of snippets) {
+      for (const [chain] of snippet.matchAll(/\.listener\(\)[\s\S]*?\.register(?:Paused)?\(\)/g)) {
+        const names = [...chain.matchAll(/\.(onAsyncCapacity|onPoolCapacity|onAdmissionGranted(?:WhenPoolHasRoom)?)\(/g)];
+        assert.equal(names.length, 1, chain);
+        callbacks.add(names[0][1]);
+      }
+    }
+    assert.doesNotMatch(DomUtils.textContent(page.document), /pullOneOn(?:Async|Pool)Capacity/);
+  }
+  assert.deepEqual(callbacks, new Set(['onAsyncCapacity', 'onPoolCapacity', 'onAdmissionGranted', 'onAdmissionGrantedWhenPoolHasRoom']));
+});
+
 const families = documentationGroups().filter((group) => group.id);
 for (const family of families) {
   for (const item of family.items) {

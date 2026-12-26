@@ -1172,8 +1172,13 @@ simplejavamail.defaults.delivery.status.notification.return.option=HEADERS_ONLY
     </div>
     <ul class="wide">
       <li><strong>Set a shared request.</strong> Configure events and the return option on an Email, in Mailer Email defaults, or
-        through properties. The shared request is best effort when the server lacks DSN. A fixed identifier and
-        <a href="#section-dsn-recipients">explicit recipient preferences</a> require support on the sending connection.</li>
+        through properties. By default the Mailer can still send if the server lacks DSN. A fixed identifier and
+        <a href="#section-dsn-recipients">explicit recipient preferences</a> independently require DSN support.</li>
+      <li><strong>Require the relay to honor the request.</strong> For example, billing can set
+        <code>simplejavamail.locked.defaults.delivery.status.notification.notify=FAILURE</code>.
+        The Mailer then refuses to submit to a relay without DSN support. To check the requirement after applying
+        templates and locks, inspect the <a href="/debugging.html#section-rehearse-message">rehearsal</a>’s effective Email
+        with <code>isDeliveryStatusNotificationRequired()</code>. The receiving system still decides whether a report comes back.</li>
       <li><strong>Read the report when it arrives.</strong> Convert the incoming message to <code>Email</code> and read
         <code>getDeliveryStatusReport()</code> for recipient actions, status codes and identifiers. Your application receives the mail
         and decides which reports to trust and how to act on them. See <a href="/delivery-reports.html">Reading delivery reports</a>

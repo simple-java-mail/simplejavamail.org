@@ -1,9 +1,8 @@
 import org.simplejavamail.api.email.Email;
-import org.simplejavamail.api.mailer.MailSend;
 import org.simplejavamail.api.mailer.MailSendHandlers;
 import org.simplejavamail.api.mailer.MailSendOutcome;
 import org.simplejavamail.api.mailer.MailSendProgress;
-import org.simplejavamail.api.mailer.MailSubmissionReceipt;
+import org.simplejavamail.api.mailer.MailSubmission;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 
@@ -39,7 +38,7 @@ public final class JobCorrelatedMailer implements AutoCloseable {
                 .buildMailer();
     }
 
-    public MailSend<MailSubmissionReceipt> sendAsync(String jobId, Email email) {
+    public MailSubmission sendAsync(String jobId, Email email) {
         Objects.requireNonNull(jobId, "jobId");
         Objects.requireNonNull(email, "email");
         final String previousJob = submittingJob.get();

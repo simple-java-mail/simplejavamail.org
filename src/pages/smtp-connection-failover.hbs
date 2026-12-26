@@ -17,7 +17,7 @@ description: "Use another configured Mailer when an SMTP connection fails, witho
         <li><strong>The server temporarily refuses the whole send.</strong> A separate <a href="/mail-send-retries.html">retry policy</a>
           can try again on the selected destination. A started submission stays on its selected relay. If the final reply goes missing, that relay
           may already have accepted the message.</li>
-        <li><strong>A healthy pool is full.</strong> The send waits in the usual way. See <a href="/smtp-connection-pooling.html">pool and cluster configuration</a>
+        <li><strong>A healthy pool is full.</strong> Another eligible member in the same cluster can take the send. If all are busy, an ordinary send waits. See <a href="/smtp-connection-pooling.html">pool and cluster configuration</a>
           to distribute ordinary load.</li>
       </ul>
     </div>
@@ -154,8 +154,19 @@ try (Mailer alternative = mail.mailerBuilder()
           from rejected credentials. Those outages follow the ordinary setup policy. A caller-supplied plain Angus Session keeps its existing
           behavior. If its exception gives no reliable distinction, credential-failure failover still requires explicit permission.</li>
         <li><strong>Clusters.</strong> The cluster's strategy selects the first candidate. Eligible setup failures can exhaust the captured members
-          before the configured failover relationship is used. A healthy but busy pool still waits for capacity. Registering or retiring pools while
-          a send is running does not extend that send's candidate traversal indefinitely.</li>
+          before the configured failover relationship is used. New sends wait for capacity if the whole cluster is busy. A waiting selection also wakes when a
+          relay becomes eligible for recheck. Once the group is selected, the send follows that finite set of registrations.</li>
+        <li><strong>Overlapping failures.</strong> Say A rejects your credentials on one connection and times out on another.
+          Whichever happens first, you still need permission to switch relays after an authentication failure.
+          If certificate verification also failed, you need both permissions. An unexplained failure or failed cleanup
+          blocks the switch even with both options enabled.</li>
+        <li><strong>Trying A again.</strong> While your policy blocks the switch, the route reports no capacity and a send
+          explains the failure. Once a recheck is due, you can try A again. A timeout during that check leaves the earlier
+          rejection in effect. Getting a usable connection to A clears these failures for all Mailers sharing that destination.</li>
+        <li><strong>Two Mailers in the same cluster.</strong> Say A can fail over to B and B can fail over to C.
+          If A and B share a cluster, the Mailer visits its members once. Before moving on to C, B checks the failures
+          against its own policy. If B would stop on an authentication failure, C stays out of reach even if A would continue.
+          A pool capacity check follows the same rule.</li>
         <li><strong>Recovery history.</strong> A factory tracks failures by configured destination identity. Repeated construction from one named
           definition shares the relevant history and sending allowance. A shared hostname, another factory, or another process does not share that
           history. Each caller still needs its own permission to fail over on credential or certificate failures.</li>
@@ -217,8 +228,21 @@ simplejavamail.locked.defaults.bcc.address=archive@example.org</code></pre>
       <li><strong>Third invoice.</strong> A's recheck is now due, so the batch can try A before submitting this invoice. If A connects,
         it sends under A's limits. If the check fails, the batch can keep using its eligible connection to B.</li>
     </ol>
+    <p>What if A is back online but all its connections are in use? The batch keeps sending through B while that route
+      remains permitted. It can try A again between later invoices. Even if another sender takes the last place at A just
+      before the batch borrows it, the batch can keep going on B. A large batch might finish there.</p>
+    <p>Suppose the batch reached C through A and B. While A is busy, another send discovers that B rejected its credentials.
+      If B’s policy requires a stop on authentication failure, the batch stops before reading the next invoice.
+      Both policies still apply, even if A and B share a cluster. The invoices already sent keep their results.</p>
+    <p>Now suppose B recovers. Once B connects, the Mailer checks whether A’s policy still allows the batch to use B.
+      If another send has reported that A rejected its credentials and A’s policy forbids continuing, the Mailer releases B,
+      closes C and leaves the next invoice unread. If that news arrives while C is closing after an approved switch,
+      it affects the next routing decision. Returning all the way to A needs no permission from B.</p>
     <p>The switch happens between emails, after the previous email and its observer handoff finish. The Mailer opens the iterator once.
       A submission failure still stops the batch. A message already handed to an SMTP server stays on that server.</p>
+    <p>If A is a cluster, each time the batch reconsiders it the Mailer checks the original members again.
+      A busy member can leave another eligible one free to take the next invoice. A newly registered member
+      waits for a new send, even if it uses the same Session as a member that closed.</p>
 
     <details class="doc-disclosure">
       <summary>Retaining connections and cleaning up</summary>
@@ -234,13 +258,21 @@ simplejavamail.locked.defaults.bcc.address=archive@example.org</code></pre>
           cannot reconnect a pinned callback or bypass sending limits. See the <a href="/email-workload-field-guide.html">email workload field guide</a>.</li>
         <li><strong>Open-connection callbacks.</strong> Initial acquisition can fail over. The callback runs once on its chosen connection.
           Use its sender only on the callback's thread before it returns. Use <code>mailer.async().sendMail(...)</code> for independent async sends.</li>
+        <li><strong>A deadline just after acceptance.</strong> An accepted email keeps its receipt even if the
+          deadline aborts the pooled connection. Leave the callback. You can open a fresh connection for the
+          remaining emails, and the next send still considers the primary relay.</li>
+        <li><strong>Catching a send failure.</strong> If a send leaves the connection unsafe to reuse, the Mailer discards it
+          when the callback ends. Catching the error or sending another email successfully cannot undo that decision.
+          A local refusal, such as a provider being unable to send an exact email, leaves an otherwise healthy connection reusable.</li>
       </ul>
     </details>
 
     <details class="doc-disclosure">
       <summary>Cancellation and lazy sources</summary>
-      <p>A known cancellation or expired deadline stops the batch before another lazy-source callback. The Mailer checks again after an
-        observer or connection selection. Successful sends keep their results. Cancellation from the final email's observer still ends
+      <p>Suppose A recovers while B is sending the batch. The Mailer gets a connection to A and finishes releasing B before
+        taking the next invoice from your iterator. If release fails or the Mailer sees a cancellation or expired deadline
+        during the switch, the next invoice stays unread. Successful sends keep their results.</p>
+      <p>The Mailer also checks before calling your source again after an observer. Cancellation from the final email's observer still ends
         the batch before it checks for another email. See <a href="/sending-and-execution.html#section-send-deadlines">batch cancellation</a>
         for what happens when a callback is already running.</p>
     </details>
@@ -249,9 +281,9 @@ simplejavamail.locked.defaults.bcc.address=archive@example.org</code></pre>
   <a href="#section-observation" id="section-observation" class="section-link h2">&sect;</a>
   <h2>See what happened</h2>
   <section><div class="wide">
-    <p>New connection incidents are logged at ERROR, meaningful failover/recovery at INFO, and repeated failed rechecks at DEBUG.
-      Factory-local suppression keeps each send from reporting the same outage as a new incident. A successful failover still produces a successful
-      send outcome, not a separate application failure callback.</p>
+    <p>Look for the first failure at ERROR and repeats at DEBUG. A new kind of failure or the first cleanup problem also
+      appears at ERROR, so a series of timeouts won't hide a credential rejection. INFO shows when the Mailer moves on
+      and when the destination recovers. A successful send through another relay gives you one successful send outcome.</p>
     <p>With a <code>MailSendResultObserver</code>, an individual send also records its connection route:</p>
   </div><div class="wide full-width-example">
 <pre><code class="language-java small">.withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -> outcome.getDiagnostics().ifPresent(report -> {

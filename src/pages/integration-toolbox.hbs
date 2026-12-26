@@ -22,8 +22,12 @@ mermaid: true
 
 <section class="toc"><ul>
   <li><a href="#section-send-claimed-job">Send a claimed job in plain Java</a></li>
+  <li><a href="#section-when-to-claim">Decide when to claim the next job</a></li>
+  <li><a href="#section-prepare-job">Prepare a job for your own sender</a></li>
   <li><a href="#section-hand-off-mail">Hand mail to your queue (optional)</a></li>
   <li><a href="#section-choose-job-input">Choose what the job contains</a></li>
+  <li><a href="#section-finalize-for-queue">Save the message you approved</a></li>
+  <li><a href="#section-custom-handoff">Send a private copy through a gateway</a></li>
   <li><a href="#section-spring-messaging">Use a worker in Spring Integration</a></li>
   <li><a href="#section-keep-submission-evidence">Use the submission result</a></li>
   <li><a href="#section-run-outbox">Run the outbox example</a></li>
@@ -68,6 +72,154 @@ MailJobWorker&lt;OrderConfirmation&gt; confirmations =
 // Run this for each job the shop claims.
 MailSubmissionReceipt receipt = confirmations.send(claimedJob.payload());
 outbox.recordReceipt(claimedJob.id(), receipt);</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="toolbox-card" aria-labelledby="section-when-to-claim">
+  <header class="toolbox-card-header">
+    <h2 id="section-when-to-claim">Decide when to claim the next job
+      <a href="#section-when-to-claim" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Leave jobs in your outbox until the Mailer has room to take more work.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart TB
+    accTitle: Wake the dispatcher when either work or capacity arrives
+    accDescr: Your outbox tells the dispatcher about a new job. Simple Java Mail tells it when an SMTP pool has room. The dispatcher checks capacity, claims a job and gives it to the worker.
+    outbox[("Your outbox")] --&gt;|New job| dispatcher["Your dispatcher"]
+    capacity["Mailer capacity"]:::sjm --&gt;|Pool has room| dispatcher
+    dispatcher --&gt;|Claimed job| worker["SJM worker"]:::sjm
+    worker --&gt;|Submission| relay["Mail server"]
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">See how <a href="/case-studies/staple-and-sons.html#leave-the-23rd-job-in-the-database">Staple &amp; Sons leaves the next job in the database</a>
+      and <a href="/case-studies/relaydesk.html#when-a-customer-s-pool-has-room">RelayDesk waits for room on the customer’s route</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+    <div class="view">
+      <p>Say your shop sends login codes and newsletters through the same SMTP pool. While every connection is busy,
+        a login code arrives. If you wait to claim the next job, your dispatcher can pick the login code first.</p>
+      <p>Have both the outbox and the Mailer wake your dispatcher. Work can arrive while a connection is already idle,
+        and a connection can become available while jobs are waiting. In the first example, the dispatcher checks
+        <code>capacity.hasPoolCapacity()</code> before claiming a job for the synchronous worker above.
+        Other senders can still take the last opening. Check once after subscribing to catch any jobs saved during setup.</p>
+      <p>Give each source its own registration. Each listener takes one callback, so you can pause newsletters
+        while login codes keep moving. If several dispatchers share a pool, the same opening can wake them all.</p>
+      <p>For async sending, you can ask the Mailer to save a place before you claim the job.
+        Choose <a href="/sending-and-execution.html#section-pull-dispatch"><code>onAdmissionGranted</code></a>
+        to start signing an invoice while the connections are busy. Choose
+        <a href="/sending-and-execution.html#section-pool-grant"><code>onAdmissionGranted<wbr>WhenPoolHasRoom</code></a>
+        to leave a reply in the database until the customer's SMTP pool also has room.</p>
+      <p>In either grant callback, use a <a href="#section-prepare-job">preparer</a> and pass its email to
+        <code>grant.sendMail(...)</code>. The worker above sends synchronously and would leave your place unused.
+        Return <code>PullResult.CONTINUE</code> to ask for the next place. Starting the next send directly from
+        <a href="/sending-and-execution.html#section-inline-completion">an inline completion</a> can still find the worker busy.</p>
+      <p>If there’s nothing to claim, return <code>PullResult.WAIT_FOR_WORK</code> from the grant handler.
+        After committing a job, call <code>wakeUp()</code>. Reserving and releasing a place inside
+        <code>onAsyncCapacity</code> instead can keep waking your dispatcher on an empty outbox.</p>
+      <p>Changing a customer’s mail settings? A callback might already be about to claim a reply.
+        Have the database check the approved route revision and pause in the same transaction that claims the job.
+        A reply claimed before the pause can finish. A later one waits for the replacement.</p>
+      <p>Unsubscribe the old outbox callback or let a stable route forward signals to the current registration.
+        Wait for <a href="/sending-and-execution.html#section-retiring-a-listener"><code>replies.closeAsync()</code></a>
+        to finish any current claims and return unused places. Drain the old Mailer next, then finish the writes
+        for those attempts before closing storage.
+        <a href="/case-studies/relaydesk.html#saving-the-credentials-starts-the-replacement">Follow Sam’s credential change</a>.</p>
+      <p>Already have a scheduler? At the start of each turn, call
+        <a href="/sending-and-execution.html#section-scheduled-reservation"><code>mailer.async().sendReservation().reserveIfPoolHasRoom()</code></a>.
+        An empty result lets you leave the job in storage. Close the reservation with try-with-resources if you get one.</p>
+      <p>Sometimes you only know which Mailer to use after reading the job.
+        <a href="/case-studies/polar-meridian.html#leave-most-of-the-queue-in-the-database">Ravi’s bulk dispatcher</a>
+        reserves a place at that point. A full queue lets him defer the job before signing, charging quota or writing the archive.</p>
+    </div>
+    <div class="side">
+<pre><code class="language-java">var capacity = mailer.capacity();
+var registration = capacity.listener()
+    .onPoolCapacity(dispatcher::wakeUp)
+    .register();
+var arrivals = outbox.onJobArrived(dispatcher::wakeUp);
+dispatcher.wakeUp();</code></pre>
+      <p>The dispatcher can also <a href="/sending-and-execution.html#section-capacity">check async capacity</a>
+        if you want to prepare the next email while the connections are busy. Pool notifications require
+        <a href="/smtp-connection-pooling.html#option-mailer">pooled SMTP</a>.</p>
+<pre><code class="language-java">// For async replies with a finite queue
+var replies = customerMailer.capacity().listener()
+    .onAdmissionGrantedWhenPoolHasRoom(desk::sendNextReply)
+    .registerPaused();
+final AutoCloseable saved;
+try {
+    saved = outbox.onReplySaved(replies::wakeUp);
+} catch (RuntimeException setupFailure) {
+    replies.close();
+    throw setupFailure;
+}
+replies.resume();</code></pre>
+      <p>Sam wants to connect the outbox before the first claim. In <a href="/case-studies/relaydesk.html#when-a-customer-s-pool-has-room">RelayDesk</a>
+        he uses <code>registerPaused()</code>. A new reply can wake the registration during setup.
+        The first <code>resume()</code> checks for waiting replies even if none arrived during setup.
+        Use <code>register()</code> when your handler can run immediately.</p>
+      <p>Here <code>arrivals</code> and <code>saved</code> belong to the example outbox. Each subscription
+        has its own <code>close()</code>. On a failed subscription, close the corresponding listener too.</p>
+    </div>
+  </div>
+</section>
+
+<section class="toolbox-card" aria-labelledby="section-prepare-job">
+  <header class="toolbox-card-header">
+    <h2 id="section-prepare-job">Prepare a job for your own sender
+      <a href="#section-prepare-job" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Turn a job into an email once you have a place to send it.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart TB
+    accTitle: Prepare a job and choose how to send it
+    accDescr: Your dispatcher passes a job to a preparer. It returns an Email. You can hand that Email to a reserved place or an open connection.
+    job["Claimed job"] --&gt; prepare["SJM preparer"]:::sjm
+    prepare --&gt; email["Email"]:::sjm
+    email --&gt; grant["Reserved place"]:::sjm
+    email --&gt; sender["Open connection"]:::sjm
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">Follow a job through <a href="/case-studies/staple-and-sons.html#the-dispatcher-in-full">the Staple &amp; Sons dispatcher</a>
+      or <a href="/patterns/relaydesk.html#follow-one-job">run the RelayDesk example</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+    <div class="view">
+      <p>Say the billing service already has a place on the Mailer. A <strong>worker</strong> would send the invoice itself.
+        A <strong>preparer</strong> stops when the <code>Email</code> is ready, so billing can use the place it has.</p>
+      <p>Set up the preparer once. For each job, <code>prepare</code> runs on the calling thread. If the invoice cannot be
+        prepared, your application can hold the job for review. The callback gives the unused place back when it ends.</p>
+      <p>Keep the claim alongside the email. You’ll need its token when you
+        <a href="#section-track-claim">record the result</a>, even if the same invoice comes up for review later.</p>
+      <p>For a nightly batch, use the same preparer with <code>sender.sendMail(invoices.prepare(job))</code> inside
+        <a href="/sending-and-execution.html#section-open-connection">an open connection</a>. For an individual email,
+        you can pass the result to <code>mailer.async().sendMail(...)</code> as usual.</p>
+    </div>
+    <div class="side">
+<pre><code class="language-java">MailJobPreparer&lt;Invoice&gt; invoices =
+    integration.preparer(
+        billing::composeInvoice);
+
+// In the grant callback
+Email email = invoices.prepare(job);
+var send = grant.sendMail(email);
+var recorded = billing.track(job, send);
+pendingWrites.track(recorded);</code></pre>
+      <p>For the complete handoff,
+        including preparation failures, see <code>invoiceDispatcher</code> in the
+        <a href="/assets/guides/email-workloads/FieldGuideExamples.java">workload examples</a>.
+        It accepts either a callback grant or a scheduler’s reservation.</p>
+      <p>For jobs containing EML, <code>preparerForEditableEml(eml, edit)</code> lets you change a fresh draft.
+        You can leave out the edit. Use <code>preparerForExactEml(eml, envelope)</code> when you already have
+        the finished bytes. Supply the same callbacks as the <a href="#section-choose-job-input">EML workers</a>.</p>
     </div>
   </div>
 </section>
@@ -149,6 +301,8 @@ flowchart TB
             <tr><td>Composed <code>Email</code></td><td><code>worker(mailer)</code></td>
               <td>The body is ready. The Mailer still applies its ordinary preparation. If you use Java serialization, producer and worker need
                 compatible classes. Read serialized objects only from a trusted source.</td></tr>
+            <tr><td>Exact <code>Email</code> from <a href="#section-finalize-for-queue"><code>finalizeForQueue</code></a></td><td><code>worker(mailer)</code></td>
+              <td>The message and envelope are already together. Send the finalized Email directly.</td></tr>
             <tr><td>Editable EML</td><td><code>editableEmlWorker(mailer, eml, edit)</code></td>
               <td>Import an email for ordinary sending, with an optional edit such as adding a footer.</td></tr>
             <tr><td>Finalized EML and its delivery envelope</td><td><code>exactEmlWorker(mailer, eml, envelope)</code></td>
@@ -168,6 +322,155 @@ MailJobWorker&lt;SignedInvoice&gt; signed = integration.exactEmlWorker(mailer, S
       <p>The exact worker requires at least one recipient for each job and takes those addresses from the envelope callback. The archive address stays
         outside the message headers. Supply outbound-ready EML, because the exact path preserves all its headers and body. See the
         <a href="/email-conversion.html#section-exact-eml">exact EML rules</a> for delivery options, Mailer configuration and locks.</p>
+  </div>
+</section>
+
+<section class="toolbox-card" aria-labelledby="section-finalize-for-queue">
+  <header class="toolbox-card-header">
+    <h2 id="section-finalize-for-queue">Save the message you approved
+      <a href="#section-finalize-for-queue" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Sign the invoice once and send the same bytes you archived, even if the template changes overnight.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart TB
+    accTitle: Keep the approved message together with its envelope
+    accDescr: Simple Java Mail turns a full rehearsal into an exact Email. Your application archives the finished bytes and saves the Email for a worker to submit later.
+    rehearsal["Full rehearsal"]:::sjm --&gt;|finalizeForQueue| email["Exact Email"]:::sjm
+    email --&gt;|Finished bytes| archive[("Your archive")]
+    email --&gt;|Email with envelope| queue[("Your queue")]
+    queue --&gt; worker["SJM worker"]:::sjm
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example">See how <a href="/case-studies/polar-meridian.html#what-happened-to-leonie-s-confirmation-tracing-the-evidence">Ravi keeps the confirmation Leonie was sent</a>.</p>
+  </header>
+  <div class="toolbox-card-body">
+    <div class="view">
+      <p>Billing approves an invoice today. Tomorrow’s worker must send that version. A
+        <a href="/debugging.html#section-rehearse-message">full rehearsal</a> applies the Mailer’s templates and
+        protection without contacting a server. Pass that rehearsal to <code>finalizeForQueue</code> to keep the result
+        together with its delivery instructions.</p>
+      <p>Archive the bytes from <code>ready</code>. A composed message can need one last line break for SMTP, adding two
+        bytes to the preview. The helper checks the resulting size and refuses malformed line endings or top-level
+        <code>Bcc</code>, <code>Resent-Bcc</code> and <code>Content-Length</code> headers.</p>
+      <p>Importing a message with <code>Newsgroups</code>? A group name can look like an email address.
+        You can still inspect <code>review.getEnvelopeRecipients()</code>. If that list includes a news destination,
+        <code>getDeliveryEnvelope()</code> and finalization refuse to treat it as an SMTP mailbox.
+        Set the intended SMTP recipients explicitly with <code>withOverrideReceivers(...)</code> and rehearse again.</p>
+      <p>For a private copy, use <code>withOverrideReceivers(...)</code> on the draft with <em>all</em> delivery
+        addresses. A <a href="/configuration.html#section-locked-configuration">locked archive BCC</a> goes
+        into the delivery envelope before the composed message is signed. Lock only the archive address here.
+        A locked Bcc display name would require a header that an exact send cannot safely add. If the EML you supply
+        already contains a Bcc header, use an outbound-safe original. Editing a signed file could invalidate the signature.</p>
+    </div>
+    <div class="side">
+<pre><code class="language-java">var review = mailer.rehearse(invoice);
+billing.checkRecipients(
+    review.getDeliveryEnvelope().getRecipients());
+
+Email ready =
+    integration.finalizeForQueue(review);
+byte[] archived = mail.converter()
+    .fromEmail(ready).toEmlBytes();
+billing.saveInvoiceAndQueue(
+    archived, ready);
+
+// Later, in the worker
+var worker = integration.worker(mailer);
+var receipt = worker.send(savedEmail);</code></pre>
+      <p>If there’s no separate review, <code>integration.finalizeForQueue(mailer, invoice)</code> does the rehearsal
+        for you. A base preview skips protection and size checks, so it cannot be finalized.</p>
+    </div>
+    <div class="wide">
+      <p><code>getDeliveryEnvelope().getRecipients()</code> gives you every address in delivery order with its own notification
+        settings. Two entries for the same address can carry different instructions. The exact Email also keeps the
+        explicit bounce address, shared notification choices, onward TLS requirement and how to handle a rejected recipient.
+        If you leave the bounce address unset, the provider still chooses it.</p>
+      <p>Suppose the approved archive copy requests <code>NEVER</code> and the draft also names that mailbox with
+        <code>FAILURE</code>. Repeating the archive lock on a worker keeps the approved copy’s preference.
+        If both copies are required, each keeps its own preference in delivery order.</p>
+      <h3 id="section-stored-envelope">Keep delivery instructions alongside a saved EML</h3>
+      <p>Say the invoice goes into object storage and the addresses go into a database. Reading the To header
+        tomorrow would miss the archive mailbox. Even saving the addresses alone would lose which recipients
+        need a failure report and whether the relay must support delivery status notifications (DSN).</p>
+<pre><code class="language-java small">Email ready = integration.finalizeForQueue(mailer, invoice);
+byte[] content = mail.converter().fromEmail(ready).toEmlBytes();
+SmtpDeliveryEnvelope envelope = ready.getDeliveryEnvelope();
+archive.save(jobId, attemptId, content, envelope);
+
+// When the worker loads the saved pair
+MailJobPreparer&lt;StoredMail&gt; restore = integration.preparerForExactEml(
+    StoredMail::eml, StoredMail::deliveryEnvelope);
+var send = grant.sendMail(restore.prepare(savedJob));</code></pre>
+      <p><code>StoredMail</code> is your application's record. Save and retrieve both parts for the same approved
+        attempt. A job that was deferred can have several copies. See how
+        <a href="/patterns/polar-meridian.html">Polar Meridian finds the submitted attempt</a>.
+        You can also pass the saved envelope to <code>startingFromExactEml(bytes).withDeliveryEnvelope(envelope)</code>.
+        Use <code>review.getDeliveryEnvelope()</code> to inspect the prepared envelope. An ordinary draft still
+        depends on the Mailer's templates, so its <code>getDeliveryEnvelope()</code> returns <code>null</code>.</p>
+      <p>Suppose billing requires failure reports. A worker can check <code>email.isDeliveryStatusNotificationRequired()</code>
+        on the saved Email or an editable copy. If the copy keeps the shared request, it keeps that requirement too.
+        A <a href="/configuration.html#section-custom-mailer">custom mail gateway</a> needs to honor the request
+        or refuse the handoff. The <a href="/email-composition.html#section-delivery-status-notification">DSN guide</a>
+        explains when individual recipients can also require support.</p>
+      <p>Rehearsal uses the Mailer you call. A cluster or failover can select a different relay later.
+        Check that every eligible relay can send the approved version. An <a href="/email-conversion.html#section-exact-eml">exact send</a>
+        skips ordinary templates and signing. Applicable locks and provider checks still apply.</p>
+    </div>
+  </div>
+</section>
+
+<section class="toolbox-card" aria-labelledby="section-custom-handoff">
+  <header class="toolbox-card-header">
+    <h2 id="section-custom-handoff">Send a private copy through a gateway
+      <a href="#section-custom-handoff" aria-label="Link to this section"><span aria-hidden="true">#</span></a></h2>
+    <p class="toolbox-benefit">Give the gateway the full delivery list while keeping archive addresses off the customer’s copy.</p>
+    <figure class="doc-diagram mermaid wide" data-horizontal-on-desktop data-pagefind-ignore>
+      <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+      <span hidden>
+%%{init: { "themeVariables": { "fontSize": "10.5px" }, "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 22 } } }%%
+flowchart TB
+    accTitle: Send an invoice through an HTTP gateway
+    accDescr: Your CustomMailer receives the prepared message and asks Simple Java Mail for the delivery envelope. The gateway gets the message and a separate list that includes the archive.
+    prepared["Prepared invoice"]:::sjm --&gt; callback["Your CustomMailer"]
+    callback --&gt; envelope["SJM delivery envelope"]:::sjm
+    envelope --&gt;|Customer and archive| gateway["HTTP gateway"]
+    callback --&gt;|Invoice content| gateway
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef sjm fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+      </span>
+    </figure>
+    <p class="toolbox-example"><a href="/patterns/custom-handoff.html#non-smtp-handoff">Run the HTTPS handoff</a>
+      and see how the gateway verifies the signed message.</p>
+  </header>
+  <div class="toolbox-card-body">
+    <div class="view">
+      <p>Suppose your invoice goes to a customer and a private archive. An HTTP service that reads just the
+        <code>To</code> and <code>Cc</code> headers would miss the archive. A delivery override could even
+        redirect the entire send to a test mailbox while the invoice still shows the customer’s name.</p>
+      <p>Inside <a href="/configuration.html#section-custom-mailer"><code>CustomMailer.sendMessage</code></a>,
+        give the helper the <code>Email</code> and <code>MimeMessage</code> from that same call before editing either.
+        It finds the intended recipients in order, including private copies, and keeps each recipient’s notification
+        settings. It doesn’t read attachments or sign the message again.</p>
+    </div>
+    <div class="side">
+<pre><code class="language-java">// Inside your CustomMailer
+var integration = mail.integration();
+var envelope = integration
+    .resolveDeliveryEnvelope(
+        email, message);
+
+gateway.checkSupportedOptions(envelope);
+gateway.submit(message, envelope);</code></pre>
+      <p>Here <code>gateway</code> is your code. It must honor the delivery options or reject the request
+        before sending. Keep private addresses out of the visible content. For
+        <a href="/email-conversion.html#section-exact-eml">exact EML</a>, use the approved bytes unchanged.</p>
+      <p>Keep the gateway’s own confirmation. An SJM receipt can tell you whom you asked the gateway to reach.
+        SMTP acceptance remains unknown.</p>
+    </div>
   </div>
 </section>
 
@@ -261,6 +564,54 @@ flowchart LR
           </tbody>
         </table>
       </div>
+      <h3 id="section-track-claim">Which attempt did the relay accept?</h3>
+      <p>Suppose two workers have handled invoice 2048. A late result from the first worker must never settle the second
+        worker’s claim. Carry the invoice ID and the token issued when the worker claimed it all the way to the result write.</p>
+      <p>When you send through a grant or an async Mailer, <a href="/analyzing-send-results.html#section-async-results">keep the outcome with the job</a>.
+        If you mark a job submitted only after a clean send with full SMTP acceptance, use
+        <code>outcome.isSuccessfulAndFullyAccepted()</code>. Keep the receipt even when this returns false.
+        The relay may already have the email. For a custom gateway, use its own acknowledgement.
+        A successful logging-only run never calls that gateway.</p>
+      <p>Billing needs one answer for the invoice. If the relay accepted it and the connection then failed to close,
+        <code>getOutcome()</code> gives Billing both facts. It can put the claim on hold and keep the acceptance
+        receipt so someone investigating the failure can see why sending again could produce a duplicate.</p>
+<pre><code class="language-java small">CompletableFuture&lt;Void&gt; track(Invoice job, MailSubmission send) {
+    var recorded = send.getOutcome().&lt;Void&gt;handleAsync((outcome, startFailure) -&gt; {
+        if (startFailure != null) {
+            outbox.hold(job.id(), job.claimToken(), startFailure);
+        } else {
+            var state = outcome.isSuccessfulAndFullyAccepted() ? "SUBMITTED" : "HELD";
+            outbox.record(job.id(), job.claimToken(), state, outcome);
+        }
+        return null;
+    }, databaseWorkers);
+
+    recorded.exceptionally(failure -&gt; {
+        log.warn("Reconcile the unfinished claim for job {}", job.id());
+        return null;
+    });
+    return recorded;
+}</code></pre>
+      <p>If the Mailer cannot create an observation ID, the attempt never starts. Billing saves that error
+        with the claim. Once the send has its ID, an SMTP refusal or a cleanup failure reaches
+        <code>outbox.record</code>, even when the Mailer could not collect all the diagnostics.</p>
+      <p>In the <a href="#section-prepare-job">preparer example</a>, <code>pendingWrites</code> belongs to billing.
+        It keeps the future returned by <code>track</code> until the write finishes.
+        The warning runs on a separate continuation, so a failed write still fails <code>recorded</code>.
+        At shutdown, wait for the pending writes after the Mailer drains. A dedicated database executor
+        should run every accepted task and throw on rejection. A caller-runs policy could put a database
+        write on a send worker.</p>
+      <p>If saving the result fails after SMTP acceptance, keep the receipt with the hold when you can.
+        <a href="/case-studies/staple-and-sons.html#the-dispatcher-in-full">Staple &amp; Sons</a> does this even when its archive observer misses an update.</p>
+      <p>Update only the unfinished claim with that token. A late result from an earlier claim must leave
+        a newer one alone. If the storage executor rejects the task, even the warning can run on a sending thread.
+        Keep database recovery separate, as in <a href="/case-studies/polar-meridian.html#when-the-archive-is-slower-than-smtp">Polar Meridian</a>.</p>
+      <p>A result observer is useful for monitoring across many sends. The outcome on this particular submission
+        stays available even if the observer’s executor rejected its callback.</p>
+      <p>For example, Polar Meridian returns a job to the queue when
+        <a href="/analyzing-send-results.html#section-async-results"><code>outcome.getAdmissionRejectionReason()</code></a>
+        is <code>QUEUE_FULL</code>. This tells Ravi that the Mailer turned away this job before it could start.
+        If another task ran out of room while saving a result, he keeps the claim for review.</p>
       <p>Suppose SMTP accepted the message and the worker stopped before recording the receipt. The queue may deliver the job again even though the
         relay already has the mail. The application’s claim and recovery rules decide whether that job should be held for review. See the
         <a href="/analyzing-send-results.html#section-retry-decisions">submission retry guidance</a> and

@@ -321,7 +321,7 @@
       "group": "send-one-or-many",
       "label": "Synchronous and asynchronous sends",
       "href": "/sending-and-execution.html#section-send-execution",
-      "summary": "Choose whether the caller waits or work runs in the background."
+      "summary": "Wait for a receipt or follow one background send through its outcome."
     },
     {
       "id": "batches",
@@ -368,6 +368,14 @@
       "summary": "Bound waiting asynchronous work."
     },
     {
+      "id": "dispatch-capacity",
+      "group": "send-one-or-many",
+      "label": "Capacity and pull-based dispatch",
+      "href": "/sending-and-execution.html#section-capacity",
+      "demonstrations": ["dispatch-capacity"],
+      "summary": "Check for room, reserve one send or wake a dispatcher."
+    },
+    {
       "id": "deadlines",
       "group": "send-one-or-many",
       "label": "Deadlines and cancellation",
@@ -396,7 +404,7 @@
       "group": "send-one-or-many",
       "label": "Exact EML submission",
       "href": "/email-conversion.html#section-exact-eml",
-      "summary": "Send a finalized message without rebuilding its bytes.",
+      "summary": "Keep approved EML bytes and their separate delivery envelope together.",
       "demonstrations": [
         "exact-content"
       ]
@@ -623,7 +631,7 @@
       "subgroup": "application",
       "label": "Integration Toolbox",
       "href": "/integration-toolbox.html",
-      "summary": "Hand mail to your own queue and submit claimed jobs in Java or Spring Integration."
+      "summary": "Keep approved mail with its delivery envelope, prepare jobs for your own sender or use a Java or Spring Integration worker."
     },
     {
       "id": "custom-mailer",

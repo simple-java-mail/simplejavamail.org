@@ -1,32 +1,83 @@
-import org.simplejavamail.api.mailer.MailSendHandlers;
-import java.time.Duration;
 import jakarta.mail.Message;
-import java.util.Collections;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
-import java.util.function.Consumer;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.TimeUnit;
+import org.simplejavamail.api.SimpleJavaMail;
+import org.simplejavamail.api.email.ApprovedSigners;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
-import org.simplejavamail.api.email.ApprovedSigners;
 import org.simplejavamail.api.email.ProtectionCheck;
 import org.simplejavamail.api.email.ProtectionRequirements;
-import org.simplejavamail.api.SimpleJavaMail;
-import org.simplejavamail.api.mailer.MailSendDiagnostics;
-import org.simplejavamail.api.mailer.SmtpConnectionReport;
+import org.simplejavamail.api.integration.MailJobPreparer;
+import org.simplejavamail.api.mailer.AdmissionGrant;
+import org.simplejavamail.api.mailer.CapacityRegistration;
 import org.simplejavamail.api.mailer.MailRecipientResult;
+import org.simplejavamail.api.mailer.MailSendDiagnostics;
+import org.simplejavamail.api.mailer.MailSendHandlers;
+import org.simplejavamail.api.mailer.MailSubmission;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
+import org.simplejavamail.api.mailer.PullResult;
+import org.simplejavamail.api.mailer.SmtpConnectionReport;
 import org.simplejavamail.api.mailer.config.FailoverPolicy;
 import org.simplejavamail.api.mailer.config.MailSendRetryPolicy;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 
+import java.time.Duration;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
 /** Small call examples, not a queue implementation. No method runs automatically. */
 public final class FieldGuideExamples {
     private FieldGuideExamples() { }
+
+    // Keep the invoice ID and claim token together in T. Both entry points below use the same dispatcher.
+    static <T> Function<AdmissionGrant, PullResult> invoiceDispatcher(
+            Supplier<Optional<T>> claimNext, MailJobPreparer<T> invoices,
+            BiConsumer<T, MailSubmission> track, BiConsumer<T, Throwable> holdForReview) {
+        return place -> {
+            Optional<T> next = claimNext.get();
+            if (next.isEmpty()) {
+                return PullResult.WAIT_FOR_WORK;
+            }
+            T claim = next.get();
+            final MailSubmission send;
+            try {
+                send = place.sendMail(invoices.prepare(claim));
+            } catch (RuntimeException failure) {
+                holdForReview.accept(claim, failure);
+                return PullResult.CONTINUE;
+            }
+            // A failed result write needs reconciliation. The relay may already have the email.
+            track.accept(claim, send);
+            return PullResult.CONTINUE;
+        };
+    }
+
+    // Wire the outbox to wakeUp() before calling resume(). The first check includes jobs already waiting.
+    static CapacityRegistration registerInvoicesPaused(Mailer mailer, Function<AdmissionGrant, PullResult> dispatch) {
+        return mailer.capacity().listener()
+            .onAdmissionGranted(dispatch)
+            .withGrantExpiry(Duration.ofSeconds(30))
+            .registerPaused();
+    }
+
+    // A scheduled runner already owns the wake-up. Leave the job in storage if either resource is busy.
+    static void runScheduledTurn(Mailer mailer, Function<AdmissionGrant, PullResult> dispatch) {
+        var available = mailer.async().sendReservation().reserveIfPoolHasRoom();
+        if (available.isEmpty()) {
+            return;
+        }
+        try (var place = available.get()) {
+            dispatch.apply(place);
+        }
+    }
 
     static MailSubmissionReceipt submitOne(Mailer mailer, Email email) {
         return mailer.sync().sendMail(email);

@@ -1,9 +1,8 @@
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
-import org.simplejavamail.api.mailer.MailSend;
 import org.simplejavamail.api.mailer.MailSendOutcome;
 import org.simplejavamail.api.mailer.MailSendProgress;
-import org.simplejavamail.api.mailer.MailSubmissionReceipt;
+import org.simplejavamail.api.mailer.MailSubmission;
 import org.simplejavamail.api.mailer.MailerRegularBuilder;
 
 import java.util.UUID;
@@ -40,8 +39,8 @@ public final class JobCorrelationExample {
         };
 
         try (JobCorrelatedMailer jobs = new JobCorrelatedMailer(approvedSmtpBuilder, events, observationWorkers)) {
-            MailSend<MailSubmissionReceipt> first = jobs.sendAsync("invoice-1001", sameEmail);
-            MailSend<MailSubmissionReceipt> second = jobs.sendAsync("invoice-1002", sameEmail);
+            MailSubmission first = jobs.sendAsync("invoice-1001", sameEmail);
+            MailSubmission second = jobs.sendAsync("invoice-1002", sameEmail);
             first.getCompletion().join();
             second.getCompletion().join();
         } finally {

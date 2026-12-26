@@ -17,6 +17,8 @@ description: "Choose send execution, sending rates, queue limits, deadlines, can
       <li><a href="#section-international-mail">International mail and SMTP compatibility</a></li>
       <li><a href="#section-send-architecture">Inside a mail send</a></li>
       <li><a href="#section-async-queue">Bound the async queue</a></li>
+      <li><a href="#section-capacity">Check capacity before preparing an email</a></li>
+      <li><a href="#section-pull-dispatch">Pull work when the Mailer has room</a></li>
       <li><a href="#section-sending-limits">Match your SMTP service's sending limits</a></li>
       <li><a href="#section-send-deadlines">Deadlines and cancellation</a></li>
       <li><a href="#section-batch-and-clustering">Connection reuse and clusters</a></li>
@@ -34,12 +36,16 @@ description: "Choose send execution, sending rates, queue limits, deadlines, can
   <div class="view">
     <p>If the next line of your job depends on the send finishing, call <code>mailer.sync().sendMail(email)</code>. It returns the submission
       receipt on the calling thread and throws failures there. If an HTTP request can return while SMTP work continues, call
-      <code>mailer.async().sendMail(email)</code> and keep the returned <code>MailSend&lt;MailSubmissionReceipt&gt;</code>.</p>
+      <code>mailer.async().sendMail(email)</code> and keep the returned <code>MailSubmission</code>.</p>
     <p>Choose at each call. <code>sync()</code> and <code>async()</code> return cached views of the same Mailer and start no work on their own.
       Use the same views for <code>testConnection()</code> and <code>probeConnection()</code>.</p>
-    <p>The async example records the outcome when it arrives. Every <code>getCompletion()</code> call gives you a fresh
-      <code>CompletableFuture</code> view. Cancelling, completing, or setting <code>orTimeout(...)</code> on that future changes only
-      that view. To ask the Mailer to stop the send itself, call <code>send.requestCancellation()</code>.</p>
+    <p>Use <code>getCompletion()</code> for a receipt or an exception. If you’re updating a job record,
+      <a href="analyzing-send-results.html#section-async-results"><code>getOutcome()</code></a> gives you the failure
+      and any receipt together. Use <code>outcome.isSuccessfulAndFullyAccepted()</code> if your job requires
+      a clean send and confirmation from the relay for every recipient.</p>
+    <p>Both methods return a fresh <code>CompletableFuture</code> each time.
+      Cancelling, completing or timing out that future affects only that view. To ask the Mailer to stop the
+      send itself, call <code>send.requestCancellation()</code>.</p>
     <p>An async call rejects a null email immediately. The executor selects the destination, applies its templates, validates the email,
       and reports those failures on the completion. It also opens a simple batch's iterable lazily. A direct or caller-runs executor can
       do that work on the caller's thread.</p>
@@ -50,7 +56,7 @@ description: "Choose send execution, sending rates, queue limits, deadlines, can
     <p>To use another permitted server after a connection failure, configure <a href="/smtp-connection-failover.html">SMTP connection failover</a>.
       It shares this operation's queue, deadline, cancellation and observer. Busy pools and sending-limit waits do not trigger it.</p>
   </div>
-  <div class="side"><pre><code class="language-java">MailSend&lt;MailSubmissionReceipt&gt; send =
+  <div class="side"><pre><code class="language-java">MailSubmission send =
     mailer.async().sendMail(email);
 
 send.getCompletion().whenComplete((receipt, failure) -&gt; {
@@ -177,7 +183,7 @@ mailer.sync().sendMail(email); // the receipt is optional to inspect</code></pre
       <p>
         The next task is rejected immediately once all four workers and 100 waiting slots are occupied. Its future fails with
         <code>MailSendRejectedException</code>, a <code>MailException</code> with kind <code>CAPACITY</code>. An ordinary email's
-        observer is called once on the submitting thread with no receipt or started timestamp. Rejected tasks never acquire a transport or proxy.
+        outcome has an admission reason and no receipt or start time. Rejected tasks never acquire a transport or proxy.
       </p>
     </div>
     <div class="side">
@@ -191,18 +197,21 @@ mailer.sync().sendMail(email); // the receipt is optional to inspect</code></pre
         .build())
     .buildMailer();
 
-mailer.async().sendMail(email).getCompletion().whenComplete((ignored, failure) -&gt; {
-    Throwable cause = failure instanceof CompletionException ? failure.getCause() : failure;
-    if (cause instanceof MailSendRejectedException) {
-        MailSendRejectedException rejected = (MailSendRejectedException) cause;
-        logger.warn("Mail was not scheduled: {}", rejected.getReason());
-    } else if (cause != null) {
-        logger.warn("Mail send failed", cause);
+var send = mailer.async().sendMail(email);
+send.getOutcome().whenComplete((outcome, startFailure) -&gt; {
+    if (startFailure != null) {
+        logger.warn("The mail attempt could not start", startFailure);
+    } else if (outcome.getAdmissionRejectionReason() != null) {
+        logger.warn("Mail was not scheduled: {}", outcome.getAdmissionRejectionReason());
+    } else if (!outcome.isSuccessful()) {
+        holdForReview(outcome); // keep any receipt with the failure
     }
 });</code></pre>
       <p>
-        Rejection means this attempt was not scheduled. Other send failures can represent an accepted or ambiguous SMTP transaction:
-        inspect the <a href="/analyzing-send-results.html#section-get-receipt">submission receipt</a> before deciding to retry.
+        An application callback can pass along a rejection from a different send. The admission reason tells you
+        whether the Mailer refused <em>this</em> email. If a worker failed to start after admission, the reason is
+        empty. Inspect the <a href="/analyzing-send-results.html#section-get-receipt">submission receipt</a> before
+        deciding to retry. If observation ID generation fails, the attempt never starts.
       </p>
     </div>
   </section>
@@ -216,10 +225,12 @@ mailer.async().sendMail(email).getCompletion().whenComplete((ignored, failure) -
         can wait as well. If that observer is on the only worker and the queue is full, the timeout may be what lets the worker continue.
       </p>
       <p>
-        Look for <code>CAPACITY_WAIT_TIMED_OUT</code>, <code>CAPACITY_WAIT_INTERRUPTED</code>, or <code>EXECUTOR_SHUT_DOWN</code>
+        For an individual email, <a href="/analyzing-send-results.html#section-async-results"><code>outcome.getAdmissionRejectionReason()</code></a>
+        tells you why the Mailer refused to start that send. Look for <code>CAPACITY_WAIT_TIMED_OUT</code>, <code>CAPACITY_WAIT_INTERRUPTED</code>, or <code>EXECUTOR_SHUT_DOWN</code>
         when a wait fails, and <code>QUEUE_FULL</code> for immediate rejection. An interrupted wait preserves the thread's interrupt flag.
         For a borrowed executor, <code>EXECUTOR_REJECTED</code> retains its original <code>RejectedExecutionException</code> as the cause.
-        The admission timeout applies only while submitting the task.
+        The admission timeout applies only while submitting the task. If the total send deadline runs out first,
+        you get a <code>MailSendTimeoutException</code> and the queue timeout counter stays unchanged.
       </p>
 <pre><code class="language-java small">mailerBuilder.withAsyncExecutionConfig(AsyncExecutionConfig.builder()
     .withQueueCapacity(100)
@@ -236,8 +247,10 @@ mailer.async().sendMail(email).getCompletion().whenComplete((ignored, failure) -
           reports no per-email outcomes. Asynchronous connection tests join the same queue. Synchronous and open-connection operations bypass it.</li>
         <li><strong>A supplied executor.</strong> To use your own queue and rejection policy, pass
           <code>withAsyncExecutionConfig(AsyncExecutionConfig.builder().withExecutorService(executor).build())</code>. A custom executor
-          replaces explicit built-in queue settings and leaves shutdown to you. These settings apply only to the Mailer. A standalone
-          <code>BatchTransportExecutor</code> has its own executor.</li>
+          replaces the built-in queue settings. Keep it running until the Mailer drains. It must run each task it accepts
+          or throw on rejection. A direct or caller-runs executor can perform the send on the submitting thread.
+          A silently discarded task can leave both the send and shutdown waiting indefinitely.
+          A standalone <code>BatchTransportExecutor</code> has its own executor.</li>
       </ul>
       <p>
         Use <a href="debugging.html#section-async-queue">queue snapshots</a> for counts and rejection reasons, and
@@ -247,6 +260,397 @@ mailer.async().sendMail(email).getCompletion().whenComplete((ignored, failure) -
     </div>
   </section>
 
+
+<a href="#section-capacity" id="section-capacity" class="section-link h2">&sect;</a>
+{{#> components/feature-heading-h2 core=true}}Check capacity before preparing an email{{/components/feature-heading-h2}}
+<section>
+  <div class="view">
+    <p>A customer asks for a report that takes ten seconds to render. If every worker is busy and the queue is full,
+      you can tell them to try again before spending those ten seconds. Reserve a place first, then render the PDF.</p>
+    <p><code>reserveIfAvailable()</code> returns immediately. If you can wait a little, the second example gives the
+      Mailer two seconds to find a place. Once it grants one, you have thirty seconds to use it. By default an unused
+      reservation lasts until you release it or close the Mailer.</p>
+    <p>Use try-with-resources so a failed render gives the place back. When you call <code>sendMail</code>, the Mailer
+      generates the observation ID and creates any per-send handlers on your thread. A slow factory can use up the
+      reservation even inside that call. The send deadline starts after those hooks, just before admission.
+      Once the Mailer admits the email, closing the reservation leaves the send running.</p>
+    <p>Each place admits one asynchronous email. The SMTP pool stays free during rendering. The selected relay's
+      <a href="#section-sending-limits">sending limits</a> still apply.</p>
+  </div>
+  <div class="side">
+<pre><code class="language-java small">var available = mailer.async().sendReservation()
+    .reserveIfAvailable();
+
+if (available.isEmpty()) {
+    askCustomerToTryLater();
+    return;
+}
+
+try (var place = available.get()) {
+    Email report = renderReport();
+    track(place.sendMail(report));
+}</code></pre>
+<pre><code class="language-java small">// In a method that handles InterruptedException
+var available = mailer.async().sendReservation()
+    .withExpiry(Duration.ofSeconds(30))
+    .waitUpTo(Duration.ofSeconds(2));</code></pre>
+  </div>
+</section>
+<section>
+  <div class="wide">
+    <h3 id="section-scheduled-reservation">If your application already schedules the work</h3>
+    <p>Suppose a scheduler visits each customer once a minute. You want to claim one reply only if the
+      Mailer can take it and an eligible pool has room. Ask for the place at the start of that turn.</p>
+<pre><code class="language-java small">var available = mailer.async().sendReservation().reserveIfPoolHasRoom();
+if (available.isEmpty()) return;
+
+try (var place = available.get()) {
+    desk.sendNextReply(place);
+}</code></pre>
+    <p>A <code>SendReservation</code> implements <code>AdmissionGrant</code>. Use the
+      <a href="#section-pool-grant">same reply handler</a> in either case. Here the scheduler decides
+      when to check again. In the listener, the handler’s <code>PullResult</code> makes that decision.</p>
+    <p>The Mailer checks the pool again after securing your place. If the pool filled up, your next scheduled
+      turn can try again. A successful reservation holds one place on the built-in executor. Other senders
+      can still use every connection. This works with a bounded or unbounded queue and requires pooled SMTP.
+      To be called as soon as room returns, <a href="#section-pool-grant">register a listener</a>.</p>
+    <h3>When a quick check is enough</h3>
+    <p>Say a cancelled invoice leaves the queue while an earlier result callback is still busy. The Mailer keeps
+      that invoice’s place until reporting starts. The same applies if a retry gets a place but its worker
+      fails to start. In both cases the place becomes available as soon as the executor lets go and the
+      completion worker picks up the result. Your own result callback can still be running.
+      Check <a href="/debugging.html#section-async-queue"><code>getPendingCompletionCount()</code></a> if a queue
+      looks empty but a new send or reservation has to wait.</p>
+    <p>Use <code>mailer.capacity()</code> to check for room or register a listener. You can keep this view and share it
+      with other threads. Each check reads current availability.</p>
+    <p><code>mailer.capacity().hasAsyncCapacity()</code> tells you whether the built-in executor could accept another operation now.
+      <code>mailer.capacity().hasPoolCapacity()</code> checks whether an eligible pool can reuse a connection or start opening one.
+      A cold pool can say yes before it has opened its first connection. Setup can still take time or fail.
+      Neither check takes a place or moves the load balancer. Another sender can get there first.</p>
+    <p>With four workers and <code>withQueueCapacity(0)</code>, four busy workers or unused reservations leave no room.
+      A fifth immediate reservation comes back empty. With two waiting places, six operations can hold places in total.
+      The unbounded default lets you keep adding work until shutdown. Use a finite limit when you want a busy Mailer
+      to slow your producer down. The property is <code>simplejavamail.defaults.async.queue.capacity</code>.</p>
+    <p>Waiting sends and reservations take turns in arrival order. That order determines who gets a place.
+      The time each email takes to prepare, connect and send can change the order in which they finish.
+      A delayed retry releases its worker and competes for a new turn when due. It cannot take a reserved place.</p>
+    <p>A normal shortage returns an empty reservation result. Closing admission rejects waiters with
+      <code>MailSendRejectedException</code>. Using a revoked or expired place reports <code>EXECUTOR_SHUT_DOWN</code>
+      or <code>RESERVATION_EXPIRED</code> through the send handle and result observer. Reusing a place throws
+      <code>IllegalStateException</code>. The <a href="debugging.html#section-async-queue">queue snapshot</a> shows how many places are held.</p>
+  </div>
+</section>
+
+<section>
+  <div class="view">
+    <h3 id="section-inline-completion">Why can the next email still get QUEUE_FULL?</h3>
+    <p>Suppose you send one invoice and start the next as soon as the first receipt arrives.
+      With one worker and zero waiting places, the second send can fail with <code>QUEUE_FULL</code>.
+      An inline continuation can run on the very worker finishing the first send. That worker gives
+      back its place after it finishes running the send, including any inline callbacks.</p>
+    <p>If the first send has already finished when you attach the continuation, your code can run on
+      the calling thread instead. That explains why the same code sometimes works.</p>
+    <p>For a stream of independent invoices, <a href="#section-invoice-grant">let the Mailer grant a place</a>
+      before claiming each one. If the second job depends on the first receipt, save it after confirming
+      the first result and wake the listener when the new job is ready.</p>
+  </div>
+  <div class="side">
+<pre><code class="language-java small">Mailer mailer = smtpBuilder
+    .withAsyncExecutionConfig(AsyncExecutionConfig.builder()
+        .withThreadPoolSize(1)
+        .withQueueCapacity(0)
+        .rejectWhenFull()
+        .build())
+    .buildMailer();
+
+// This can still run on the only send worker.
+var secondReceipt = mailer.async().sendMail(first)
+    .getCompletion()
+    .thenCompose(receipt -&gt; mailer.async()
+        .sendMail(second).getCompletion());</code></pre>
+    <p>Waiting inside this callback for the next send can tie up the only worker.
+      Keep the future and inspect it outside the callback.</p>
+  </div>
+</section>
+
+<a href="#section-pull-dispatch" id="section-pull-dispatch" class="section-link h2">&sect;</a>
+{{#> components/feature-heading-h2 core=true}}Pull work when the Mailer has room{{/components/feature-heading-h2}}
+{{> components/pattern-examples topic="dispatch-capacity"}}
+<section>
+  <div class="view">
+    <p>Suppose you have ten thousand invoices to send. How many PDFs do you want to sign before you know
+      the Mailer can take them?</p>
+    <ol>
+      <li><strong>Send an email you already have.</strong> If a customer has just requested a copy of one
+        invoice, push it straight to <code>mailer.async().sendMail(email)</code>.</li>
+      <li><strong>Wait for a signal.</strong> If the invoices are in a database, let the Mailer wake your
+        dispatcher when it has room. You decide how many to fetch. Another sender can get there first.</li>
+      <li><strong>Ask for a grant.</strong> If signing takes time or
+        <a href="#section-sharing-a-mailer">two dispatchers share the last place</a>, let the Mailer hold
+        one place before you claim an invoice. Sign it and send it through the grant. If you find no work,
+        returning from the callback gives the place back.</li>
+    </ol>
+    <p>Your application chooses the job and decides when to acknowledge it.
+      The <a href="integration-toolbox.html#section-when-to-claim">Integration Toolbox</a> shows how an
+      outbox and a pooled Mailer can wake the same dispatcher.</p>
+  </div>
+  <div class="side">
+    <p>Grant callbacks need a finite queue on the built-in executor. With four workers and zero waiting
+      places, you can have four sends or grants in total. The rest of the invoices stay in your outbox.</p>
+<pre><code class="language-java small">Mailer mailer = smtpBuilder
+    .withAsyncExecutionConfig(AsyncExecutionConfig.builder()
+        .withThreadPoolSize(4)
+        .withQueueCapacity(0)
+        .build())
+    .buildMailer();</code></pre>
+    <p>A positive queue limit allows a few more emails to wait. With an unbounded queue, a fast reader
+      could move the entire backlog into memory.</p>
+  </div>
+</section>
+<section><div class="wide">
+  <div class="doc-table-wrap" tabindex="0" aria-label="Choose a capacity callback"><table>
+    <thead><tr><th>When to take work</th><th>Callback</th><th>What you can rely on</th></tr></thead>
+    <tbody>
+      <tr><td>Fetch a page of newsletter jobs</td><td><code>onAsyncCapacity</code></td><td>The built-in send executor signalled room for more work.</td></tr>
+      <tr><td>Wake your own dispatcher when a relay has room</td><td><code>onPoolCapacity</code></td><td>An eligible pool had room to reuse or open a connection. Check your workers separately.</td></tr>
+      <tr><td>Prepare one signed invoice while other emails are going out</td><td><a href="#section-invoice-grant"><code>onAdmissionGranted</code></a></td><td>One admission place is yours for this callback.</td></tr>
+      <tr><td>Leave replies in storage while the customer's pool is full</td><td><a href="#section-pool-grant"><code>onAdmissionGranted<wbr>WhenPoolHasRoom</code></a></td><td>The Mailer holds your place and checks the pool again before calling you.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Several openings can produce one signal. A dispatcher using signals must handle rejection.
+    All four callbacks leave the SMTP connections available to other senders.</p>
+  <h3>Do you know which Mailer will send the email?</h3>
+  <p>At <a href="/case-studies/relaydesk.html#when-a-customer-s-pool-has-room">RelayDesk</a>, Sam knows
+    the customer’s Mailer up front. He waits for a grant and a fresh pool check before taking a reply from storage.</p>
+  <p>At <a href="/case-studies/polar-meridian.html#leave-most-of-the-queue-in-the-database">Polar Meridian</a>,
+    Ravi only learns which Mailer to use after he’s claimed a job. For bulk mail, he
+    <a href="#section-capacity">reserves a place directly</a> before signing and archiving the email.
+    If the Mailer is full, he can put the job back while it’s still cheap to do so.</p>
+  <p>If your own scheduler already gives each customer a turn, you can also
+    <a href="#section-scheduled-reservation">check the pool and request a reservation on that turn</a>.</p>
+</div></section>
+<section>
+  <div class="view">
+    <h3>Give each dispatcher its own listener</h3>
+    <p>Marketing can fetch a page of newsletter jobs when the Mailer has room. Orders already has its own
+      workers and wants a signal from the pool. Register each callback on the same Mailer.
+      Pausing Marketing for maintenance leaves Orders running.</p>
+    <p>Each call to <code>listener()</code> gives you a fresh builder. Choose exactly one callback.
+      Calling the same setter again replaces the handler. If you choose two kinds, registration fails before either can run.
+      Each registration has its own parallelism limit, wake-ups and lifetime.</p>
+    <p>Use <code>register()</code> when your handler can run immediately, even before that call returns.
+      If you connect the outbox afterward, call <code>wakeUp()</code> once the subscription is active to
+      catch jobs saved during setup. The invoice example below connects the outbox before starting.</p>
+  </div>
+  <div class="side">
+<pre><code class="language-java small">var capacity = mailer.capacity();
+var newsletters = capacity.listener()
+    .onAsyncCapacity(marketing::fetchPage)
+    .register();
+
+var orders = capacity.listener()
+    .onPoolCapacity(orderDispatcher::wakeUp)
+    .register();
+
+newsletters.pause();
+// Orders still receives pool signals.
+newsletters.resume();</code></pre>
+    <p>The two handlers take no arguments and return <code>void</code>. A dispatcher can check
+      <code>capacity.hasAsyncCapacity()</code> or <code>capacity.hasPoolCapacity()</code> again before
+      reading its queue. Each dispatcher closes its own registration when it stops.</p>
+  </div>
+</section>
+<section>
+  <div class="view">
+    <h3 id="section-invoice-grant">Hold a place while signing an invoice</h3>
+    <p>Billing registers a paused listener, connects the outbox and calls <code>resume()</code> for the first check.
+      It can prepare up to four invoices at once. The limit includes tasks
+      waiting on the callback executor. Each joins the admission order when that task starts. The grant's expiry
+      starts when it gets a place. Submit through the grant on that thread before returning. If you return without
+      using it, the place goes back automatically.</p>
+    <p>Why use a grant here? If you reserve a place inside <code>onAsyncCapacity</code>, read an empty outbox
+      and release the place, that release can wake your callback again. A grant handler can return
+      <code>WAIT_FOR_WORK</code> to stop checking until the outbox signals new work.</p>
+    <p>After taking an invoice, return <code>CONTINUE</code> to ask for another turn when the Mailer has room.
+      A one-worker Mailer with zero waiting places can then finish the current send before granting the next place.
+      Use the <a href="/analyzing-send-results.html#section-async-results">send handle</a> to follow each invoice’s result.</p>
+    <p>To share invoice preparation with another sender, use a <a href="/integration-toolbox.html#section-prepare-job">job preparer</a>
+      and hand its Email to <code>grant.sendMail(...)</code>.</p>
+    <p>One callback at a time is the default. A send can still be running when the next callback starts.
+      With higher parallelism, each registration limits its offers to the admission places it sees.
+      Two registrations can see the same opening, and several callbacks can see room in the same SMTP pool.
+      Your queue must guard against two readers claiming the same job.</p>
+    <p>With four readers and three invoices, the fourth reader can find an empty queue. Its
+      <code>WAIT_FOR_WORK</code> wins even if the other three return <code>CONTINUE</code> later.
+      A new <code>wakeUp()</code> wins over an older empty read. An explicit pause lasts until you resume.</p>
+  </div>
+  <div class="side">
+<pre><code class="language-java small">var invoices = mailer.capacity().listener()
+    .onAdmissionGranted(billing::sendNextInvoice)
+    .withParallelism(4)
+    .withGrantExpiry(Duration.ofSeconds(30))
+    .withExecutor(billingExecutor)
+    .registerPaused();
+
+final AutoCloseable arrivals;
+try {
+    arrivals = outbox.onInvoiceArrived(invoices::wakeUp);
+} catch (RuntimeException setupFailure) {
+    invoices.close();
+    throw setupFailure;
+}
+invoices.resume();
+
+// In billing
+PullResult sendNextInvoice(AdmissionGrant grant) {
+    var invoice = outbox.claimInvoice();
+    if (invoice.isEmpty()) return PullResult.WAIT_FOR_WORK;
+    final MailSubmission send;
+    try {
+        send = grant.sendMail(sign(invoice.get()));
+    } catch (RuntimeException failure) {
+        holdForReview(invoice.get(), failure);
+        return PullResult.CONTINUE;
+    }
+    track(invoice.get(), send);
+    return PullResult.CONTINUE;
+}</code></pre>
+  </div>
+</section>
+<section>
+  <div class="view">
+    <h3 id="section-pool-grant">Wait for the customer's pool before claiming a reply</h3>
+    <p>Say a help desk assigns a Message-ID as soon as it takes a reply from the database.
+      Why do that while every connection to the customer's server is busy?</p>
+    <p>When the Mailer and an eligible pool have room, your callback task joins the usual line for a place.
+      Once it gets one, the Mailer checks the pool again. If the pool filled up in the meantime, the Mailer
+      returns the place and waits for room. Even if the grant expired during that check, the next pool
+      opening can trigger a fresh grant automatically. Your code hasn't touched the reply.</p>
+    <p>When the callback runs, use its grant to send. The Mailer keeps your place while you prepare the reply.
+      Another sender can still take a connection, so the send itself may have to wait.</p>
+  </div>
+  <div class="side">
+<pre><code class="language-java small">var replies = customerMailer.capacity().listener()
+    .onAdmissionGrantedWhenPoolHasRoom(desk::sendNextReply)
+    .registerPaused();
+final AutoCloseable saved;
+try {
+    saved = outbox.onReplySaved(replies::wakeUp);
+} catch (RuntimeException setupFailure) {
+    replies.close();
+    throw setupFailure;
+}
+replies.resume();
+
+// In the help desk's dispatcher
+PullResult sendNextReply(AdmissionGrant grant) {
+    var job = outbox.claimReply();
+    if (job.isEmpty()) return PullResult.WAIT_FOR_WORK;
+    final MailSubmission send;
+    try {
+        send = grant.sendMail(preparer.prepare(job.get()));
+    } catch (RuntimeException failure) {
+        holdForReview(job.get(), failure);
+        return PullResult.CONTINUE;
+    }
+    track(job.get(), send);
+    return PullResult.CONTINUE;
+}</code></pre>
+  </div>
+</section>
+<section><div class="wide">
+  <h3 id="section-sharing-a-mailer">How two dispatchers share a Mailer</h3>
+  <p>Billing has a thousand invoices ready. Orders has one confirmation. The Mailer has one place left.
+    With a signal, both dispatchers could start fetching a job before either submits an email.
+    With grants, only one of them can use that place. Say Billing gets it. Orders leaves the confirmation
+    in storage while Billing signs the invoice.</p>
+  <p>If Orders finds the last place occupied, it keeps its turn when that place opens. Billing cannot
+    take the next turn just because its check came a moment later. If Billing’s executor queues
+    a callback, Orders can still start. A grant task joins the same waiting line as ordinary sends and
+    reservations when it runs. The order of SMTP submissions can differ.</p>
+  <p>Registrations share a small group of callback workers. This keeps a single opening from starting hundreds
+    of threads. If every worker is signing a PDF, other callbacks wait. Give slow jobs their own workers with
+    <code>withExecutor(...)</code>. Once your executor accepts the task and returns, the Mailer’s worker is free.
+    If your executor runs the task inline, that worker stays busy.</p>
+  <p>Suppose Billing also waits for a connection, while Orders can prepare ahead. Orders can start
+    during the pool lookup. If the pool was busy, Billing gets another chance as soon as its turn comes
+    around and an eligible pool reports room. This keeps Orders from taking every opening while Billing
+    waits for another lookup.</p>
+  <p>Billing’s task checks the current route again before it calls your handler. If another sender took
+    the connection, the Mailer gives the place back and leaves the invoice in your outbox.
+    The dispatchers take turns getting offers. They still compete for connections and can send different numbers of emails.</p>
+  <p>If that recheck throws, Billing has yet to read the outbox. The Mailer returns any grant and tries again
+    when the pool changes or you call <code>wakeUp()</code>. Once Billing actually reports an empty outbox,
+    only a new <code>wakeUp()</code> asks it to read again. This holds even with parallel handlers.
+    If one task is rejected and another fails its pool check, a free worker alone won’t restart the failed check.</p>
+  <h3 id="section-retry-contention">What happens when a retry needs the same worker?</h3>
+  <p>Suppose the relay temporarily refuses an entire invoice and the
+    <a href="/mail-send-retries.html#section-safety">retry policy</a> allows another attempt in thirty seconds.
+    During that delay the async send gives up its worker and connection. Orders can use the opening.</p>
+  <p>When the invoice is due, it needs a fresh place on the initiating Mailer. If Orders still holds the only
+    place and the Mailer rejects excess work immediately, the retry cannot start. Billing gets the original
+    SMTP refusal and its receipt, with the rescheduling failure attached as a suppressed exception.
+    The invoice had already started, so <code>outcome.getAdmissionRejectionReason()</code> returns <code>null</code>.
+    A bounded admission wait can give Orders time to finish within the invoice’s original deadline.</p>
+  <h3 id="section-retiring-a-listener">Pause, recover and shut down</h3>
+  <p>Use <code>invoices.pause()</code> during maintenance and <code>invoices.resume()</code> afterward.
+    If a grant handler throws, first reconcile any job it claimed. Then call <code>invoices.wakeUp()</code>.
+    An email already submitted keeps its own result. If your executor rejects a callback before it runs, SJM logs a warning.
+    A fresh capacity signal or a call to <code>wakeUp()</code> from your outbox poller can offer another turn.</p>
+  <p>Resuming after a pause checks this listener’s capacity again, even if the last pool check failed
+    or its executor refused the callback. If the handler found the outbox empty, it still needs
+    <code>wakeUp()</code> when work arrives. A wake during the pause counts.</p>
+  <p>Keep a supplied callback executor running and have it throw on rejection, for example with
+    <code>ThreadPoolExecutor.AbortPolicy</code>. Silently dropping a callback leaves its slot occupied until
+    the registration closes. A task still queued when you pause skips the handler even if you have since
+    resumed. It counts against the parallelism limit until it runs or the executor rejects it.</p>
+  <p>Give callbacks their own executor if you supply one. A callback that runs on its own Mailer’s send worker
+    could end up waiting for itself. The Mailer detects this even through a wrapper and retires the registration.</p>
+  <p>If the pool has room but the grant has already expired, the Mailer skips the callback and logs a warning.
+    Check the expiry interval before calling <code>wakeUp()</code>. This also applies to a grant without a pool check.
+    If the place expires while you prepare a job or initialize its handlers, the send reports
+    <code>RESERVATION_EXPIRED</code> and your application still owns that job. A caller waiting for the place
+    can take it as soon as the interval has passed, even if the expiry timer is busy.</p>
+  <p>When the database comes back, check any unfinished attempts before waking the listener.
+    A wake only asks the handler to look for eligible rows. Keep the
+    <a href="/integration-toolbox.html#section-track-claim">claim token with each result</a> so a late update
+    can’t settle a newer attempt.</p>
+  <p>The example outbox returns a subscription for each arrival callback. Remove that subscription when the
+    dispatcher stops so it can release the old registration. If you use a stable route like
+    <a href="/patterns/relaydesk.html#follow-one-job">RelayDesk</a>, forward events to its current registration
+    and call <code>resume()</code> once you’ve published the new paused registration.</p>
+  <p>Call <code>invoices.close()</code> to stop new callbacks immediately. If you’re replacing credentials,
+    give the last invoice time to finish signing and reach the old Mailer before closing it.
+    In this example Billing owns the Mailer. On a shared Mailer, retire all its producers first.</p>
+<pre><code class="language-java">arrivals.close(); // Unsubscribe from the outbox.
+var retired = invoices.closeAsync()
+    .thenCompose(ignored -&gt; mailer.closeAsync());</code></pre>
+  <ol>
+    <li><strong>Retire the listener.</strong> When <code>invoices.closeAsync()</code> completes, every handler
+      has returned or thrown and the registration holds no unused place. This includes a place won just before
+      the handler could start. A task left on your executor can no longer enter the handler or delay retirement.</li>
+    <li><strong>Drain the Mailer.</strong> A grant already used belongs to its send. The combined future above
+      waits for those sends, their retries and Mailer cleanup.</li>
+    <li><strong>Finish your writes.</strong> Wait for the <a href="/integration-toolbox.html#section-track-claim">storage tasks</a>
+      that save the outcomes before shutting down the database.</li>
+  </ol>
+  <p>A handler can request closure but cannot wait for itself. Release any lock the handler needs before waiting.
+    An executor or rejection handler involved in a send can also hold up the Mailers on its failover route.
+    The Mailer rejects a blocking <code>close()</code> when it detects this self-wait. Start cleanup with
+    <code>closeAsync()</code> and let the callback return.</p>
+  <p>Closing the Mailer directly retires every registration and revokes unused places immediately.
+    Use that route when you want to stop admission even if a dispatcher is preparing a job.</p>
+  <div class="doc-table-wrap" tabindex="0" aria-label="Capacity support by executor and transport"><table>
+    <thead><tr><th>Mailer setup</th><th>Checks and general notifications</th><th>Single-job grants</th></tr></thead>
+    <tbody>
+      <tr><td>Built-in, finite queue</td><td>Admission and direct reservations. Pool signals with pooled SMTP.</td><td>Both grants with pooled SMTP. For direct sends, use <code>onAdmissionGranted</code>.</td></tr>
+      <tr><td>Built-in, unbounded queue</td><td>Same checks, direct reservations and notifications.</td><td>Choose a finite queue first.</td></tr>
+      <tr><td>Application send executor</td><td>Pool signals and checks with pooled SMTP. Your executor controls admission.</td><td>Grants require the built-in send executor.</td></tr>
+    </tbody>
+  </table></div>
+  <p>Pool signals require the <a href="smtp-connection-pooling.html#option-mailer">batch module and pooled SMTP</a>.
+    For strict workload isolation, see <a href="/email-workload-field-guide.html#login-codes-behind-a-newsletter">login codes behind a newsletter</a>.</p>
+</div></section>
 
 <a href="#section-sending-limits" id="section-sending-limits" class="section-link h2">&sect;</a>
 {{#> components/feature-heading-h2 core=true}}Match your SMTP service's sending limits{{/components/feature-heading-h2}}
@@ -363,8 +767,12 @@ simplejavamail.smtp.ratelimit.allowbursts=false</code></pre>
       <summary>Rate waits, connections, and shutdown</summary>
       <ul>
         <li><strong>Workers.</strong> The caller or worker waits until there is allowance, cancellation, or a send deadline. There is
-          no separate rate-wait timeout. Waiters are FIFO, so an email with many recipients can hold up smaller ones. Bound the async
-          queue if the producers can outrun the rate. More workers still share the same allowance.</li>
+          no separate rate-wait timeout. Eligible senders take turns in arrival order, so a large recipient list can hold up smaller ones.
+          Bound the async queue if producers can outrun the rate. More workers still share the same allowance.</li>
+        <li><strong>Sharing an account.</strong> Say an invoice is waiting for a connection at relay A. Relay B can start a newsletter
+          while A is full. When the limiter considers a second newsletter, it checks A again. If A has room and the invoice still
+          has time, the invoice goes next, even if its worker hasn’t woken up yet. The first newsletter keeps its turn.
+          If another borrower takes the opening, other eligible sends can proceed.</li>
         <li><strong>Connections.</strong> Ordinary sends wait before borrowing a connection. A simple batch or <code>withOpenConnection(...)</code>
           holds its connection while waiting between emails. That can exceed the server's idle timeout. The Mailer keeps the limit and
           does not reconnect automatically. Prefer ordinary pooled sends if you expect long waits.</li>
@@ -413,7 +821,8 @@ send.requestCancellation();</code></pre>
     <div class="doc-table-wrap" tabindex="0" aria-label="What cancellation means at each stage of a send"><table>
       <thead><tr><th>When it stops</th><th>What to expect</th></tr></thead>
       <tbody>
-        <tr><td>Queued</td><td>A task that stops before it runs never reaches SMTP. The Mailer's own queue frees the slot.
+        <tr><td>Queued</td><td>A task that stops before it runs never reaches SMTP. The Mailer frees the place once the task
+          has left its executor and the completion worker has taken the result for reporting.
           A supplied executor may leave the cancelled task queued, where it can no longer send.</td></tr>
         <tr><td>Connecting</td><td>Supported connections can abort setup, including TLS, authentication, and supported proxies.
           A send can stop before it has a submission receipt.</td></tr>
@@ -434,7 +843,9 @@ send.requestCancellation();</code></pre>
 <pre><code class="language-properties">simplejavamail.defaults.mailsend.timeout=PT30S</code></pre>
       <p>The same property works in <a href="/spring.html">Spring</a>. In the CLI, use <code>--mailer:withMailSendTimeout PT30S</code>.</p>
       <ul>
-        <li><strong>Whole send.</strong> <code>withMailSendTimeout(...)</code> covers admission, preparation, pool acquisition, connection
+        <li><strong>Whole send.</strong> For one email the clock starts after the observation ID generator and handler factory return.
+          For a simple batch it starts before scheduling and covers the whole batch.
+          <code>withMailSendTimeout(...)</code> covers admission, preparation, pool acquisition, connection
           setup, TLS, authentication, MIME and security work, SMTP, and required cleanup. Completion can take longer when work must return
           cooperatively.</li>
         <li><strong>Socket operations.</strong> Shorter connect, read, and write limits still apply.
@@ -442,7 +853,13 @@ send.requestCancellation();</code></pre>
           <code>withReadTimeout(...)</code>, and <code>withWriteTimeout(...)</code> to tune them individually.
           See <a href="configuration.html#socket-timeouts">fine-tuning and precedence</a>.</li>
         <li><strong>Waiting for capacity.</strong> <code>AsyncExecutionConfig.Builder.waitForCapacity(...)</code> bounds waiting for
-          admission on the submitting thread. <code>ConnectionPoolConfig.Builder.withClaimTimeout(...)</code> bounds waiting for a lease.</li>
+          admission on the submitting thread. <code>ConnectionPoolConfig.Builder.withClaimTimeout(...)</code> bounds pool selection
+          and the subsequent claim separately. Suppose you allow five seconds to borrow. After two seconds at the pool,
+          you still have three seconds to borrow, even if you spend another four seconds waiting for permission to send.
+          The overall deadline includes all six seconds. Borrowing includes provider checks and setup through
+          handoff. Its clock restarts with the remaining time as soon as you regain permission to send.
+          With <code>Duration.ZERO</code>, each step requires immediate room.
+          Opening or checking a connection can still take time. A send deadline covers both steps.</li>
       </ul>
     </details>
 
@@ -538,6 +955,9 @@ send.requestCancellation();</code></pre>
 <p>Normally the Mailer opens a dedicated connection and closes it after the callback. With
       <a href="/smtp-connection-failover.html#section-batches">failover</a> and the batch module, it can return a healthy lease to the selected pool.
       You hold that lease while checkpointing. If an independent send needs the same full pool, schedule it after the callback returns.</p>
+    <p>Suppose the server accepts an email just as its deadline closes the connection. Keep the receipt and
+      checkpoint that email. The scoped sender rejects further sends on the aborted lease. Leave the callback
+      and open a new connection for the remaining work.</p>
       <p>For independent background sends use <code>mailer.async().sendMail(...)</code>. For concurrent sending or cluster routing see
       <a href="#section-reusing-connections">pooled connections</a>. A <a href="/configuration.html#section-custom-mailer">CustomMailer</a>
       manages its own connections and uses the regular sync and async send APIs.</p>
@@ -603,7 +1023,9 @@ simplejavamail.defaults.connectionpool.expireafter.millis=1800000
 					relay with the same cluster key. Each Mailer registers its Session's pool. Give alerts a separate key to keep their pool separate.
 				</p>
 				<p>
-					The cluster picks a registered pool for each send using round-robin or random-access selection.
+					Round-robin or random selection chooses among eligible pools with room. If all are full, the send waits
+					for any eligible member within its time budget. Once selected, the member owns that email's preparation and claim.
+					A different sender can still take the last place before the claim.
 				</p>
 				<p>
 					For cluster-selected versus exact-Session callbacks outside the full Mailer API, see the
@@ -887,6 +1309,9 @@ observationWorkers.shutdown(); // application owns this executor
   <h3>Correlate sends with application jobs</h3>
   <section>
     <div class="wide">
+      <p>For just the final result, capture the job ID in a continuation on
+        <a href="analyzing-send-results.html#section-async-results"><code>send.getOutcome()</code></a>.
+        The handler factory below also connects live progress updates to the job.</p>
       <p>One shared Mailer can send invoice-1001 and invoice-1002 while keeping each job's progress and full outcome together,
         even when both calls reuse the same Email. Supply a handler factory that captures the current job ID on the submitting thread.
         Its callbacks retain that value after the submission call returns.</p>
@@ -929,8 +1354,8 @@ observationWorkers.shutdown(); // application owns this executor
     };
 
     try (JobCorrelatedMailer jobs = new JobCorrelatedMailer(approvedSmtpBuilder, events, observationWorkers)) {
-        MailSend&lt;MailSubmissionReceipt&gt; first = jobs.sendAsync("invoice-1001", sameEmail);
-        MailSend&lt;MailSubmissionReceipt&gt; second = jobs.sendAsync("invoice-1002", sameEmail);
+        MailSubmission first = jobs.sendAsync("invoice-1001", sameEmail);
+        MailSubmission second = jobs.sendAsync("invoice-1002", sameEmail);
         first.getCompletion().join();
         second.getCompletion().join();
     } finally {
@@ -970,6 +1395,16 @@ observationWorkers.shutdown(); // application owns this executor
 }</code></pre>
     <p><code>close()</code> stops new sends, drains accepted work and releases owned resources. Wait from the thread that owns the Mailer.
       An inline observer or send callback can start cleanup with <code>closeAsync()</code> and return so the send can finish.</p>
+    <p>Suppose two Mailers share a built-in executor. One Mailer’s result observer calls <code>close()</code> on the other
+      while a send is still queued. If the wait would take the last worker that can run that send, Simple Java Mail throws
+      <code>IllegalStateException</code>. It also refuses a wait that would make callbacks on that executor wait on each other.
+      Call <code>closeAsync()</code> inside the observer and wait for its future on an independent thread.
+      This also works when an earlier retry or a custom executor hides the dependency.</p>
+    <p>A connection pool can call your code while registering workers or opening and closing connections. Suppose your token supplier
+      wants to retire a different Mailer. One of that Mailer’s sends could still need this pool, even after shutdown
+      starts. Call <code>otherMailer.closeAsync()</code> and return. A blocking <code>close()</code> on any Mailer
+      or standalone batch executor throws <code>IllegalStateException</code> during this work unless cleanup has
+      already finished. Waiting for the future inside the callback can cause the same deadlock.</p>
     <h3>Who closes what?</h3>
     <ul>
       <li><strong>Direct or pooled Mailer.</strong> Close each Mailer you build. It drains accepted sends before closing its pool registration
@@ -997,7 +1432,9 @@ observationWorkers.shutdown(); // application owns this executor
 <ul>
       <li>Shutdown drains accepted work on supplied executors and the Mailer’s private completion worker, and waits for result-observer handoffs.
         Track executor-backed callbacks and downstream work in your application. Pending progress updates are dropped after draining and running progress callbacks can finish.</li>
-      <li>Connection tests and probes stop opening connections when shutdown starts. Queued async tests check again before opening one. Use a new Mailer for later connections.
+      <li>Closing the Mailer stops new connection tests and probes. A check already running can finish while you wait for closure.
+        A check still queued on your own executor will fail when it starts, without opening a connection or holding up shutdown.
+        Use a new Mailer for later connections.
         <a href="/debugging.html#rehearsal-after-close">Standalone rehearsal and validation</a> use the retained preparation settings even during or after close,
         independently of a later Mailer reusing the Session. Work inside an accepted send or on the Mailer’s own executor follows the enclosing shutdown and blocking-close rules.</li>
       <li>Connections from a managed Angus Session share their write-timeout monitor until the last connection closes. Returning a connection to the pool keeps the monitor available.

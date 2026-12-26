@@ -19,6 +19,10 @@ Each level states connection ownership, concurrency model, result behavior, and 
 
 For pooling, put one chooser before the examples; retain the architecture diagram and ownership map as optional detail. Failover chooses a connection before submission, retries repeat an eligible refused submission, and receipts describe what happened. Link to each dedicated guide while keeping uncertainty and duplicate-send warnings visible.
 
+### Capacity and dispatch
+
+Keep the [single report](../src/pages/sending-and-execution.hbs#section-capacity) separate from the [dispatcher walkthrough](../src/pages/sending-and-execution.hbs#section-pull-dispatch). The former explains admission, timing and the queue snapshot. The latter covers the newsletter, urgent login code, ready confirmation, signed invoice and [RelayDesk reply](../src/case-studies/relaydesk.md#when-a-customer-s-pool-has-room). Keep the examples aligned with [ADR 0045](../../docs/adr/0045-capacity-signals-for-pull-based-dispatch.md). Both grant callbacks hold a place on the Mailer. Only one waits for the pool, and neither holds a connection.
+
 ## Uncommon delivery constraints
 
 ### Authenticated SOCKS

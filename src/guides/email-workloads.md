@@ -109,11 +109,15 @@ static Mailer boundedPool(MailerRegularBuilder smtpBuilder) {
 
 *Stop admitting more work before the relay's slowdown becomes your heap problem.*
 
-A worker waiting for a pooled connection still occupies a worker slot. Four workers do not mean four simultaneous SMTP conversations when the pool permits only two connections.
+A worker waiting for a pooled connection still occupies a worker slot. Four workers can hold only two simultaneous SMTP conversations when the pool permits two connections.
 
-[Queue rejection](/sending-and-execution.html#section-async-queue) arrives through the returned send's completion as `MailSendRejectedException`; `getReason()` distinguishes `QUEUE_FULL` from other admission failures. Leave a rejected durable job pending and try later with backoff. Don't immediately loop over the same failed call, and don't treat a closed executor as a busy queue. [Staple & Sons](/case-studies/staple-and-sons.html#give-the-servers-a-chance-to-breathe) shows the surrounding dispatch code.
+With one worker and zero waiting places, [starting the next send inside a completion callback](/sending-and-execution.html#section-inline-completion) can still find the worker busy. Use one [grant listener](/sending-and-execution.html#section-invoice-grant) per workload and return `PullResult.CONTINUE` to ask for the next place. A [delayed retry](/sending-and-execution.html#section-retry-contention) competes for a place when it comes due.
 
-This bounds waiting tasks, not every byte your application might allocate. Thousands of callers constructing large attachments before submission can still exhaust memory.
+If the Mailer is full, [check the outcome of that submission](/analyzing-send-results.html#section-async-results). When `outcome.getAdmissionRejectionReason() == QUEUE_FULL`, the Mailer turned this email away before execution. [Polar Meridian](/case-studies/polar-meridian.html#noor-takes-a-relay-offline-does-urgent-mail-keep-moving) leaves the job pending and schedules a later turn. A rejection thrown inside a callback can refer to a different send. Check the original outcome before deciding whether to try again.
+
+Thousands of callers constructing large attachments before submission can still exhaust memory. If you already know which Mailer will send each job, you can [hold a place before loading the attachment](/sending-and-execution.html#section-pull-dispatch). To leave the next job in storage while all connections are busy, use [`onAdmissionGrantedWhenPoolHasRoom`](/sending-and-execution.html#section-pool-grant) as [RelayDesk does for customer replies](/case-studies/relaydesk.html#when-a-customer-s-pool-has-room).
+
+Already running a scheduled sweep? [`reserveIfPoolHasRoom()`](/sending-and-execution.html#section-scheduled-reservation) lets your scheduler try once for each customer and move on when a route is busy. In the [downloadable examples](/assets/guides/email-workloads/FieldGuideExamples.java), `registerInvoicesPaused` and `runScheduledTurn` both use `invoiceDispatcher`. For the listener, connect the outbox to `wakeUp()` and then call `resume()` to start checking. Follow the [claim token](/integration-toolbox.html#section-track-claim) from the moment the dispatcher takes an invoice to the result write. An older worker’s reply must never settle a newer claim.
 
 The [event-driven communications application](/patterns/event-communications.html) shows how a broker and a bounded worker handle the backlog together.
 
@@ -148,6 +152,8 @@ The limiter counts attempted submissions, not successful inbox deliveries. Once 
 A ninety-second login code should not spend eighty seconds waiting for bulk mail. Give urgent jobs their own scheduling priority and expiry check. Reserve enough upstream rate and daily quota for them in your Dispatcher; separate executors and connection pools can prevent bulk work from occupying every local slot, but they cannot create additional provider capacity.
 
 Suppose the shared account permits 100 recipients per second. Limiting bulk work to 80 leaves 20 for urgent requests; the newsletter then needs at least **62.5 minutes**. That split is application policy, enforced across the sending fleet—not a Simple Java Mail priority setting. The application must also protect urgent work from exhaustion of any rolling daily quota.
+
+With a shared outbox, [pull one job when both resources have room](/sending-and-execution.html#section-pull-dispatch) and let the database choose a login code first. Use a finite queue to limit how far ahead the dispatcher reads. A later arrival cannot overtake newsletter emails that already have a place. Keep dedicated workers and pools if that wait would miss your target.
 
 [Polar Meridian's Dispatcher](/case-studies/polar-meridian.html#getting-mail-jobs-to-share-not-compete) demonstrates the surrounding scheduling. Use Simple Java Mail for the resulting send, and measure queue wait separately from its [preparation, connection wait and SMTP time](/analyzing-send-results.html#section-send-timings).
 
@@ -286,13 +292,13 @@ Both destinations still apply their own certificate and hostname checks. If seco
 
 Keep one lazy `sendMailsInSimpleBatch(...)` operation. While primary is unavailable, secondary sends under its own message and recipient limits. When a recheck becomes due, one operation tries primary; other sends can continue using secondary. After successful acquisition, the batch switches at an email boundary, after the previous email and its required observer handoff finish.
 
-The iterator is opened once. Failed rechecks can leave the existing secondary connection in use. Each destination keeps its own recent rate-limit history, so recovery cannot reset its allowance. [Batch recovery](/smtp-connection-failover.html#section-batches) differs from `withOpenConnection`: that application callback remains pinned after its initial acquisition and is never replayed. Neither shape retries a submission failure automatically.
+The iterator is opened once. Failed rechecks can leave the existing secondary connection in use. Each destination keeps its own recent rate-limit history, so recovery cannot reset its allowance. [Batch recovery](/smtp-connection-failover.html#section-batches) can switch between emails. A `withOpenConnection` callback stays on the connection it first acquired and runs once. If you also configure a [mail-send retry policy](/mail-send-retries.html), an eligible refusal can trigger another submission on the retained connection. Allow for the relay’s idle timeout during the wait.
 
 ### The customer rotates credentials
 
-<p class="field-guide-goal"><strong>Target:</strong> Resume a customer's held jobs only after verifying its replacement credentials; keep other customers sending throughout.</p>
+<p class="field-guide-goal"><strong>Target:</strong> Resume waiting jobs after verifying a customer's replacement credentials. Keep other customers sending throughout.</p>
 
-The administrator has changed the password, but your existing Mailer and pooled connections still belong to the old configuration. Pause new handoffs for that customer's affected route, account for in-flight attempts and [drain its old Mailers](/sending-and-execution.html#section-mailer-lifecycle). Build replacements rather than mutating a live connection group.
+The administrator has changed the password, but your existing Mailer and pooled connections still belong to the old configuration. Stop forwarding work to that registration and [wait for its running handlers](/sending-and-execution.html#section-retiring-a-listener) with `registration.closeAsync()`. Then [drain the old Mailers](/sending-and-execution.html#section-mailer-lifecycle). [RelayDesk’s Docker example](/patterns/relaydesk.html#independent-workers-and-route-replacement) changes a password while the old connection is sending a reply.
 
 Use an [authenticated connection probe](/debugging.html#section-smtp-capabilities) before publishing the replacement:
 
@@ -307,7 +313,7 @@ static void verifyReplacement(Mailer replacementMailer) {
 
 *Check the replacement credentials without sending a customer message.*
 
-The probe opens a fresh connection; it sends no email and does not warm the pool. Authentication success still doesn't prove that the server permits the required sender, recipients or message content. Follow it with a controlled test email, then release held jobs. A failed check leaves this route paused, not eligible for another customer's working server. [RelayDesk's replacement flow](/case-studies/relaydesk.html#update-kestrel-s-settings-without-stopping-juniper) shows the handover.
+The probe opens a fresh connection without sending any email or warming the pool. Follow it with a controlled test email to check the required sender, recipients and content. If either check fails, keep the route paused. On success, publish the new registration created with `registerPaused()` and call `resume()` to find jobs saved during the handover. Review an earlier attempt with uncertain acceptance separately before considering a resend. [RelayDesk's replacement flow](/case-studies/relaydesk.html#update-kestrel-s-settings-without-stopping-juniper) shows the handover.
 
 <p class="field-guide-return"><a href="#scenario-directory">Find another scenario ↑</a></p>
 
@@ -401,13 +407,13 @@ A child's original file does not include its parent's encryption envelope. If th
 
 <p class="field-guide-goal"><strong>Target:</strong> Retrieve the maintenance instructions actually submitted last month without recreating them from today's template and configuration.</p>
 
-A business-event ID identifies why you sent something; it doesn't preserve what you sent. Retain [finalized EML alongside the explicit SMTP envelope](/email-conversion.html#section-exact-eml) and attempt metadata for streams that need this evidence. Other streams, such as short-lived login codes, can retain metadata without keeping the content.
+A single request can have several attempts. [Polar Meridian](/case-studies/polar-meridian.html#what-happened-to-leonie-s-confirmation-tracing-the-evidence) archives each maintenance update before handing it to the Mailer. A full queue could leave an archived copy that never reached SMTP. Save the ID of the attempt that actually succeeded when you update the job.
 
-[Polar Meridian's archive](/case-studies/polar-meridian.html#what-happened-to-leonie-s-confirmation-tracing-the-evidence) prepares, signs and encrypts the message, commits a safe outbound representation, then submits those same bytes through [`startingFromExactEml(...)`](/email-conversion.html#section-exact-eml). Sender, recipients, [DSN settings](/email-composition.html#section-delivery-status-notification) and [REQUIRETLS](/security.html#section-requiretls) are separate submission metadata: saving just the EML is not enough to preserve that envelope and transport policy.
+Once you’ve approved a full rehearsal, use [`Email ready = mail.integration().finalizeForQueue(rehearsal)`](/integration-toolbox.html#section-finalize-for-queue). Archive `mail.converter().fromEmail(ready).toEmlBytes()` together with `ready.getDeliveryEnvelope()` and the attempt ID. The envelope keeps the explicit sender, hidden recipients, [notification settings](/email-composition.html#section-delivery-status-notification), [REQUIRETLS](/security.html#section-requiretls) and your choice about partial sending. Submit that same `ready` Email once the archive write commits.
 
-Exact submission bypasses ordinary composition and keeps the supplied bytes, including any accidental `Bcc` header. Reject an unsafe outbound representation before archiving or sending it; silently rewriting protected bytes defeats the point. Archive failure must stop submission if preserving the evidence was a prerequisite.
+Finalization rejects an unsafe outbound representation, including a top-level `Bcc` header. For an existing archive, [restore the exact bytes with their saved envelope](/integration-toolbox.html#section-stored-envelope). Check the stored submission result before considering a resend.
 
-This can complement existing corporate journaling. The record establishes what the application submitted—not receipt, reading or automatic legal compliance. Access, retention and continued access to encrypted records remain your responsibilities. An archived message is evidence to inspect, not an instruction to resend it.
+This can complement corporate journaling. The submission record leaves delivery and reading unconfirmed. Decide who may inspect retained content, how long to keep it and how to decrypt it later. For short-lived login codes, retaining just the attempt metadata may be enough.
 
 The [Polar Meridian Docker application](/patterns/polar-meridian.html#protected-archive) includes a protected archive you can inspect alongside the send results.
 
@@ -526,7 +532,7 @@ Submission: PT0.11S
 
 Combine this timing handler with your existing result-recording observer; don't replace the archive callback just to add a metric. Keep the handler lightweight, or delegate storage through the [observer executor](/sending-and-execution.html#section-mail-send-observer).
 
-To associate each invoice or application job with its progress and full outcome through one shared Mailer, use the [job-correlation pattern](/sending-and-execution.html#section-correlate-application-jobs). Its complete helper captures the job ID in factory-created handlers and clears the submitting thread's context immediately after each individual async call, including when the same Email is reused.
+To record an individual email’s outcome, capture its job ID in a [continuation on the submission](/analyzing-send-results.html#section-async-results). For live progress as well, use the [job-correlation pattern](/sending-and-execution.html#section-correlate-application-jobs). Its complete helper captures the job ID in factory-created handlers and clears the submitting thread's context immediately after each individual async call, including when the same Email is reused.
 
 Scheduling measures local admission-to-worker delay, not time spent in your durable job store. Connection acquisition includes connection setup or pool wait; it is not a separate DNS/TLS stopwatch. Unavailable measurements are not zero. Compare these phases with queue age and outcomes, as [Noor's monitoring](/case-studies/polar-meridian.html#noor-monitors-for-performance-degradation) does, before deciding what to tune. You don't need [raw SMTP debug logs](/debugging.html#section-debug-logging), potentially containing sensitive messages, to measure these waits.
 

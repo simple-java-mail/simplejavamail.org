@@ -509,6 +509,13 @@ Retry candidates: 0</code></pre>
       <p>If close or pool release also fails after a late stop, the operation fails with the original cause and the accepted receipt. Even if
         you catch a cancellation or timeout exception, an <code>ACCEPTED</code> receipt still records acceptance. Report the cleanup problem
         and avoid sending a second copy. See <a href="/sending-and-execution.html#late-stop-cleanup">late-stop cleanup behavior</a>.</p>
+      <p>A missing receipt can also mean the provider failed <em>during</em> submission. If a custom transport
+        throws an unexpected checked exception without reporting a result, look for <code>SUBMISSION</code> and
+        check the original cause. The server might already have accepted the email. Simple Java Mail discards
+        that connection and leaves the decision to send again to you.</p>
+      <p>With a batch or <code>withOpenConnection</code>, several emails can share one connection. If its final
+        cleanup fails, the scope reports <code>CLEANUP</code> unless another failure is already primary. Check
+        each email’s result before retrying. An earlier acceptance still counts.</p>
       <p>The callback below sees the actual operation failure. <code>get()</code> and <code>join()</code> wrap it in
         ExecutionException and CompletionException, respectively. Cancelling the detached future itself affects only that view.
         For configuration, ownership, and the limitations of stopping I/O, see
@@ -596,39 +603,65 @@ email.getId(); // <1420232606.6.1509560747190@Cypher>
   <h3>Asynchronous sends</h3>
   <section>
     <div class="view">
-      <p>
-        <code>mailer.async().sendMail(email)</code> returns <code>MailSend&lt;MailSubmissionReceipt&gt;</code>; its <code>getCompletion()</code>
-        provides a detached CompletableFuture. Failed and partial submissions complete it exceptionally with <code>MailSubmissionException</code>. Chained stages can wrap that failure in
-        <code>CompletionException</code>, so unwrap it before reading the receipt.
-      </p>
-      <p>
-        This callback prints the same partial-send output as the synchronous example. <code>whenComplete</code> observes the result without
-        recovering from the failure: <code>observedSend</code> still completes exceptionally for that partial send. Keep the Mailer open until
-        outstanding sends complete, and use a thread-safe callback.
-      </p>
-      <p>
-        There is no separate receipt-specific send method or configured execution-mode default. Choose <code>mailer.sync()</code> or <code>mailer.async()</code> per operation.
-      </p>
+      <p>Suppose SMTP accepts the invoice, then the connection fails to close. Your job runner needs to record
+        both facts. The <code>MailSubmission</code> returned by <code>mailer.async().sendMail(email)</code> or
+        <code>grant.sendMail(email)</code> gives you two ways to follow the same send.</p>
+      <p>Use <code>getCompletion()</code> when the next step requires a successful operation. It returns the receipt
+        on success and completes exceptionally on failure, including partial acceptance.</p>
+      <p>Use <code>getOutcome()</code> to inspect either result in one place. A failed operation gives you a
+        <code>MailSendOutcome</code> with the failure and any captured receipt. This works even if you have no
+        observer or its executor rejects the notification. If the Mailer cannot generate the observation ID,
+        the attempt never starts and both futures complete exceptionally.</p>
+      <p>Once the send has its ID, you can record the outcome even if the Mailer loses a timing or a history.
+        If you see a warning about missing details, use the observation ID to find the affected send.
+        Check its receipt before considering another attempt. The Mailer warns once per kind of reporting
+        problem. An ordinary gap, such as a provider leaving the port unspecified, needs no warning.</p>
     </div>
-    <div class="wide full-width-example">
-<pre><code class="language-java small" id="example-async-receipt">CompletableFuture&lt;MailSubmissionReceipt&gt; observedSend =
-    mailer.async().sendMail(email).getCompletion().whenComplete((receipt, failure) -&gt; {
-        if (failure == null) {
-            printReceipt(receipt);
-            return;
-        }
+    <div class="side">
+<pre><code class="language-java small" id="example-async-receipt">MailSubmission send = mailer.async().sendMail(email);
 
-        Throwable cause = failure;
-        while (cause instanceof CompletionException &amp;&amp; cause.getCause() != null) {
-            cause = cause.getCause();
-        }
-        if (cause instanceof MailException) {
-            ((MailException) cause).getSubmissionReceipt().ifPresent(MyDiagnostics::printReceipt);
-        } else {
-            System.out.println("Failed without a submission receipt: "
-                + cause.getClass().getSimpleName());
-        }
-    });</code></pre>
+// Keep the usual exceptional completion
+var receiptFuture = send.getCompletion();
+
+// Record the same attempt against the job
+var recorded = send.getOutcome()
+    .thenAcceptAsync(outcome -&gt; {
+        outbox.record(jobId, claimToken, outcome);
+    }, databaseWorkers);
+
+recorded.exceptionally(failure -&gt; {
+    log.warn("Reconcile the unfinished claim for job {}", jobId);
+    return null;
+});</code></pre>
+    </div>
+    <div class="wide">
+      <p>To mark a job submitted only after both a clean send and acceptance for every recipient, use
+        <code>outcome.isSuccessfulAndFullyAccepted()</code>. A false result alone never tells you to retry.
+        A true result still leaves final delivery to the receiving mail system.</p>
+      <p>In the cleanup example, <code>outcome.isSuccessful()</code> is false and the receipt says
+        <code>ACCEPTED</code>. Record the acceptance before investigating cleanup. Resubmitting the invoice could
+        send a second copy.</p>
+      <p>Suppose your dispatcher puts an invoice back when the Mailer has no room. A callback might also try to
+        send a different email and hit a full queue. Check which send the Mailer turned away before releasing the invoice.</p>
+<pre><code class="language-java small">if (outcome.getAdmissionRejectionReason() == AsyncQueueRejectionReason.QUEUE_FULL) {
+    outbox.release(jobId, claimToken);
+}</code></pre>
+      <p>Run that check with the other database work. A reason means this send was refused before execution.
+        A <code>null</code> result leaves other possibilities open, including cancellation before the send started.
+        A later failure to schedule a retry leaves the original submission facts intact.</p>
+      <p>In this example <code>exceptionally</code> reports an observation ID failure, a rejected database task or a failed
+        write. It can run on the sending thread, so log the job ID and leave recovery to a separate task.
+        A normal SMTP refusal reaches <code>outbox.record</code>. Check the
+        <a href="/integration-toolbox.html#section-track-claim">claim token</a> before updating the job.
+        Keep the application’s claim until you
+        know what was recorded. Retain the <code>recorded</code> future if shutdown needs to wait for that write.</p>
+      <p>Each call returns a detached future. The same thread may complete both futures. If you need both,
+        use <code>thenCombine</code>. Calling <code>join()</code> inside one callback to wait for the other
+        can block that thread. Use <code>send.requestCancellation()</code> to request cancellation of the underlying work.
+        The same <code>MailSubmission</code> also fits an existing <code>MailSend&lt;MailSubmissionReceipt&gt;</code>
+        variable. Keep its specific type or use <code>var</code> to access the outcome. A
+        <a href="#section-observer-results">result observer</a> also enables detailed timings and covers every
+        reached email in a batch.</p>
     </div>
   </section>
 
@@ -822,7 +855,12 @@ Result 8ef1…: successful=true</code></pre>
       <details class="doc-disclosure">
         <summary>Observation IDs in logs and traces</summary>
         <p>Sending the same Email again creates a fresh observation UUID even if it reuses the Message-ID. Use
-          <code>getInitialMessageId()</code> and <code>getEffectiveMessageId()</code> when you need those message identifiers.
+          <code>outcome.getEffectiveMessageId()</code> or <code>receipt.getEmailId()</code> to see which Message-ID
+          this attempt used. <code>outcome.getInitialMessageId()</code> captures the starting value before the
+          ID generator and handler factory run. If a new destination fails validation during failover, the
+          effective ID can be absent even if the previous Mailer’s template supplied one.
+          Sending can write a generated ID back to the original Email, so reading that object later can give
+          you another send’s ID. For concurrent sends, correlate progress and results by observation UUID.
           Older serialized outcomes can lack an observation ID. No observation ID is inserted into the email or SMTP exchange.
           It is separate from the envelope ID (ENVID) and from any application deduplication key. Use it in logs and span attributes,
           where a high-cardinality identifier can be useful. Keep it out of metric labels.</p>
@@ -885,11 +923,12 @@ Result 8ef1…: successful=true</code></pre>
           <tr><td><code>getPreparation()</code></td><td>Selected-Mailer Email defaults/overrides and validation, accumulated across considered destinations. MIME conversion comes later.</td></tr>
           <tr><td><code>getScheduling()</code></td><td>Async admission and worker waiting, not just time sitting in the queue.</td></tr>
           <tr><td><code>getRateLimitWait()</code></td><td>Waiting for configured message or recipient allowance, separately from executor scheduling and connection acquisition.</td></tr>
-          <tr><td><code>getConnectionAcquisition()</code></td><td>Getting a usable transport, including proxy startup, pool waiting and any connection setup or validation.</td></tr>
+          <tr><td><code>getConnectionAcquisition()</code></td><td>Getting a usable transport, including proxy startup, pool waiting, provider checks and setup through handoff.
+            If the sender has to wait for rate allowance again, that wait is counted separately.</td></tr>
           <tr><td><code>getMimePreparation()</code></td><td>MIME conversion and protection using the selected Session.</td></tr>
           <tr><td><code>getSubmission()</code></td><td>The provider or custom-mailer call, including preflight, deferred reads, serialization, writes and replies. Not just network time.</td></tr>
           <tr><td><code>getCleanup()</code></td><td>Ordinary connection release, disposal or close, and associated proxy teardown. A healthy pool release need not close the socket.</td></tr>
-          <tr><td><code>getConnectionHistory()</code></td><td>Bounded connection attempts and cached skips for this email; shared batch/open-connection setup is not repeated.</td></tr>
+          <tr><td><code>getConnectionHistory()</code></td><td>Connections tried or skipped for this email, including fresh acquisitions for a retry. A shared connection opens outside these individual sends.</td></tr>
         </tbody>
       </table>
       <p>If you configured <a href="sending-and-execution.html#section-sending-limits">sending limits</a>, a slow send may simply be waiting its turn.
@@ -897,11 +936,13 @@ Result 8ef1…: successful=true</code></pre>
 <pre><code class="language-text small">Sending-limit wait: PT1.8S
 Connection acquisition: PT0.002S
 Submission: PT0.11S</code></pre>
-      <p>The limiter, not SMTP, caused most of that delay. No ordinary pooled connection is borrowed during the rate wait.
-        A configured limit can also produce a measured zero; disabled limits are reported as not measured.</p>
-      <p>Each getter returns a non-null <code>MailSendMeasurement</code>. Its <code>getElapsed()</code> returns a <code>Duration</code>, including a measured zero,
-        or <code>null</code> when unavailable.
-        Otherwise, <code>getUnavailableReason()</code> explains why it was not measured. For example, a synchronous send has no async scheduling step,
+      <p>The sending limit accounts for most of that delay. A configured limit can produce a measured zero.
+        A disabled limit has no measurement.</p>
+      <p>On an ordinary pooled send, a worker can wait for a connection, return to the rate queue and then try to borrow again.
+        Each timing adds up its own intervals. If the pool timeout runs out before the worker gets back in line, look under
+        connection acquisition. The worker holds no connection while waiting for permission to send.</p>
+      <p>Each timing getter returns a <code>MailSendMeasurement</code>. Its <code>getElapsed()</code> returns a <code>Duration</code>, including a measured zero.
+        When the duration is unavailable, you get <code>null</code> and <code>getUnavailableReason()</code> explains why. For example, a synchronous send has no async scheduling step,
         and logging-only mode has no SMTP submission. Read the explanation as text, not as a status code to parse.</p>
       <p>The total uses a monotonic clock and stops before observer dispatch. It includes small gaps between the measured work, so the rows need not
         add up exactly. It is elapsed time, not CPU time or the remaining send-timeout budget. A slow inline observer can still delay your call or future;
@@ -986,7 +1027,7 @@ outcome.getSubmissionReceipt().ifPresent(receipt -&gt;
             <tr><th scope="row">Angus SMTP</th><td>Overall acceptance, submission and individual <code>RCPT TO</code> replies when captured. A failed connection or early abort can leave replies or recipient positions unknown.</td></tr>
             <tr><th scope="row">Another SMTP provider</th><td>The facts its adapter can report. Replies or recipient details can be unavailable.</td></tr>
             <tr><th scope="row">Logging-only mode</th><td>The prepared recipients in order. SMTP acceptance is <code>UNKNOWN</code>, there are no SMTP replies, and retry advice is <code>CALLER_POLICY_REQUIRED</code>.</td></tr>
-            <tr><th scope="row"><code>CustomMailer</code></th><td>The prepared recipients before your callback runs, with the same acceptance and reply limits as logging-only mode. Your callback decides whom to submit to.</td></tr>
+            <tr><th scope="row"><code>CustomMailer</code></th><td>The prepared recipients before your callback runs, with the same acceptance and reply limits as logging-only mode. Your callback can <a href="/integration-toolbox.html#section-custom-handoff">read the delivery envelope</a> and map it to your gateway. If it calls another Mailer, that nested send’s receipt belongs to the nested send.</td></tr>
           </tbody>
         </table>
       </div>

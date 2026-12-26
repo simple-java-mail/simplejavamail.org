@@ -56,8 +56,12 @@ MailSubmissionReceipt receipt = send.getCompletion().join();</code></pre>
     <li><strong>Clear schedule settings.</strong> On the policy builder, <code>clearRetrySchedule()</code> removes attempts, delay, backoff and jitter, including property-configured values,
       while keeping your resource choices and their inheritance. <code>clearMaximumAttempts()</code> and <code>clearRetryDelay()</code> remove only
       their own choice; supply the missing part again or clear the complete schedule before building the Mailer.</li>
-    <li><strong>Choose where waiting happens.</strong> Synchronous calls wait on their calling thread. Ordinary asynchronous sends release their worker, lease and proxy before backoff,
-      then resume through the same configured executor. Caller-runs executors may execute on the submitting or retry-dispatch thread.</li>
+    <li><strong>Choose where waiting happens.</strong> Synchronous calls wait on their calling thread.
+      Ordinary async sends release their connection and proxy before waiting. A retry can compete for a place
+      once the delay has elapsed and the built-in executor has returned the previous place. Even a very short delay
+      works with one worker and a queue of zero. Another sender can still
+      <a href="/sending-and-execution.html#section-retry-contention">take that place first</a>.
+      Caller-runs executors may execute on the submitting or retry-dispatch thread.</li>
   </ul>
 </div></section>
 
@@ -101,6 +105,11 @@ MailSubmissionReceipt receipt = send.getCompletion().join();</code></pre>
     <li><strong>Watch the final outcome.</strong> The observer receives one terminal outcome, not one callback per attempt. The deadline is not reset for another attempt.
       <code>requestCancellation()</code> wakes a waiting retry. Graceful shutdown rejects new sends but drains accepted retries before closing owned resources;
       a long configured delay can lengthen shutdown. Borrowed executors must remain usable until the Mailer has drained.</li>
+    <li><strong>Waiting for a connection.</strong> If a retry loses the last place in its pool, it lets other senders use
+      the shared <a href="/sending-and-execution.html#section-sending-limits">sending allowance</a> while it waits.
+      Losing a place consumes no submission attempt. Each retry has its own borrowing limit. Missing another
+      opening during that retry leaves only the time remaining. If the pool times out after a 451, you still have
+      the 451 receipt. The timeout ends the retry without switching relays.</li>
     <li><strong>Account for retained connections.</strong> Simple batches finish retries for the current email before advancing their lazy iterator, and still stop at the first terminal failure.
       Open-connection callbacks execute once. Both intentionally retain their connection and existing thread during retry waits;
       configure the server's idle timeout accordingly. An unusable retained connection is not silently replaced.</li>
@@ -196,7 +205,9 @@ Attempt 2: ACCEPTED, code=250, elapsed=PT0.06S, next delay=null</code></pre>
 <p>When attempts run out, the last genuine exception and receipt reach the caller. Partial acceptance stays a failure.</p>
     <ul>    <li><strong>When another attempt cannot start.</strong> An earlier refusal remains available during backoff or a failed reacquisition. If the next connection fails or the thread waiting for a retry is
       interrupted, the caller's <code>MailException.getSubmissionReceipt()</code> retains that refusal, just as the terminal outcome does. The failure
-      keeps its current connection or capacity kind and its cause. Once another provider invocation starts, the earlier refusal no longer establishes
+      keeps its current connection or capacity kind and its cause. If you cancel while the next adapter is being selected,
+      the cancellation exception and the outcome both keep the earlier receipt. A compatibility failure at that point also
+      leaves the last SMTP refusal intact. Once another provider invocation starts, the earlier refusal no longer establishes
       that the email is unsent. A later unchecked provider failure can therefore finish without a receipt; earlier results remain in submission history.</li>
     <li><strong>Read the timings.</strong> Acquisition, submission and cleanup accumulate across attempts. Retained scopes exclude shared setup/teardown.
       History records real provider invocations, not failed reacquisitions. It is collected only with an observer and a retry-enabled SMTP send.</li>

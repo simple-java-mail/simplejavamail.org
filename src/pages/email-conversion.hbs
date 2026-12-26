@@ -543,6 +543,12 @@ String rawHeaders = outlookData.getRawHeaders();
     <div class="wide full-width-example">
       <p>Say your billing service signs an invoice and saves it as <code>archive/invoice-2048.eml</code>. A delivery job picks it up later.
         <code>startingFromExactEml(...)</code> lets that job send the signed message straight from the archive and choose its SMTP envelope.</p>
+      <p>If you’re preparing the invoice yourself, you can <a href="/integration-toolbox.html#section-finalize-for-queue">save the exact Email
+        and its envelope together</a> with <code>mail.integration().finalizeForQueue(mailer, invoice)</code>.</p>
+      <p>Copying a prepared Email or staging its attachments for export keeps a locked archive address out of the
+        Bcc header and preserves a mandatory delivery notification request. On an editable copy, replacing the Bcc list
+        or clearing all recipients removes that inherited archive rule. Clearing the notification request removes its
+        requirement. The sending Mailer still applies its own locks.</p>
 
       <h3>Send the archived invoice</h3>
       <p>Use a configured <code>Mailer</code> and give the builder at least one SMTP recipient. That address controls delivery even if the
@@ -558,6 +564,13 @@ Email invoice = mail.emailBuilder()
 
 MailSubmissionReceipt receipt = mailer.sync().sendMail(invoice);</code></pre>
       <p>Keep the receipt with the job so you can see what the relay accepted. See the <a href="/analyzing-send-results.html#section-get-receipt">submission receipt guide</a>.</p>
+      <p>If you saved the envelope with the invoice, restore it in one step. The
+        <a href="/integration-toolbox.html#section-stored-envelope">saved envelope</a> keeps hidden destinations,
+        repeated addresses and notification requirements that the EML alone cannot tell you.</p>
+<pre><code class="language-java">Email invoice = mail.emailBuilder()
+    .startingFromExactEml(saved.eml())
+    .withDeliveryEnvelope(saved.deliveryEnvelope())
+    .buildEmail();</code></pre>
       <p>Pass a <code>Path</code> and Simple Java Mail opens and closes the file for you. A supplied <code>InputStream</code> is read immediately,
         and your code closes it.</p>
 

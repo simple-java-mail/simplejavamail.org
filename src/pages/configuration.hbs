@@ -1342,13 +1342,20 @@ try (Mailer mailer = mail.mailerBuilder().buildMailer()) {
 mail.mailerBuilder().withSMTPServerHost("another-relay.example.org").buildMailer();</code></pre>
     </div>
     <div class="wide">
-      <p>The order keeps its visible To address. The lock adds the archive mailbox to the SMTP envelope.</p>
+      <p>The order keeps its visible To address. The lock adds the archive mailbox to the SMTP envelope.
+        For <a href="/integration-toolbox.html#section-finalize-for-queue">an invoice you finalize before sending</a>,
+        the archive address stays out of the signed headers. A separate lock on a Bcc display name would require
+        message content that an exact send cannot add.</p>
 <pre><code class="language-text">Visible To: customer@example.org
 SMTP envelope: customer@example.org
                archive@company.com</code></pre>
 
       <p>The archive copy stays required even if the job chooses a different delivery list. A Java choice for a different relay fails while
         building the Mailer, before it opens a connection.</p>
+      <p>Suppose another billing service uses a completed Email from this factory as its defaults or overrides.
+        When that template adds the archive address, the address stays out of the Bcc header.
+        When it supplies a mandatory <a href="/email-composition.html#section-delivery-status-notification">delivery notification request</a>,
+        the receiving Mailer must honor that request. See <a href="/understanding-configuration.html#locked-requirements">what happens when the service skips a template value</a>.</p>
 <details class="doc-disclosure">
   <summary>Recipient locks, address names and conflict diagnostics</summary>
 <ul>        <li><strong>Keep the archive recipient.</strong> The archive recipient is additive. Your other recipients remain, and an explicit delivery-recipient override still includes the archive.
@@ -1658,11 +1665,20 @@ Session session = mailer.getSession();
 		    <code class="inline language-java">withOpenConnection(...)</code> is unavailable in this setup; keep any connection reuse inside the CustomMailer
 		    implementation.
 		    Simple Java Mail leaves retained SMTP OAuth credentials unused; your implementation owns authentication. Installing the batch module does not change this.</li>
+		  <li class="wide"><strong>Include private copies.</strong> In <code>sendMessage</code>, call
+		    <a href="/integration-toolbox.html#section-custom-handoff"><code>mail.integration().resolveDeliveryEnvelope(email, message)</code></a>
+		    before touching the headers. Give your gateway the delivery list separately from the message.
+		    That includes overrides and required archive copies, even if they never appear in the visible headers.</li>
 		  <li class="wide"><strong>Read the receipt as prepared intent.</strong> The submission receipt retains the recipient intent prepared before this callback, with unknown acceptance and no SMTP replies.
 		    Your implementation may choose a different external delivery list. Changing the supplied MIME message does not turn that prepared
 		    intent into evidence of what your service accepted.</li>
 		  <li class="wide"><strong>Keep finalized bytes.</strong> For exact EML, the callback receives the canonical <code>Email</code> and a <code>MimeMessage</code> backed by the authoritative input bytes.
 		    Your implementation must preserve those bytes when handing the message to its service.</li>
+		  <li class="wide"><strong>Check delivery notifications.</strong> Say billing sends an editable copy of an approved invoice.
+		    The copy can still require failure reports. In <code>sendMessage</code>, check
+		    <code>email.isDeliveryStatusNotificationRequired()</code> for both composed and exact emails.
+		    If it returns <code>true</code>, honor the <a href="/email-composition.html#section-delivery-status-notification">shared request</a>
+		    or reject the handoff before calling your gateway.</li>
 		</ul>
 
         <div class="wide">

@@ -1,18 +1,8 @@
-import java.lang.reflect.Proxy;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-import java.util.concurrent.AbstractExecutorService;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.ApprovedSigners;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.ProtectionCheck;
 import org.simplejavamail.api.email.ProtectionOutcome;
-import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.api.mailer.MailRecipientDisposition;
 import org.simplejavamail.api.mailer.MailRecipientResult;
 import org.simplejavamail.api.mailer.MailRetryDisposition;
@@ -21,7 +11,22 @@ import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.SmtpCapabilities;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
+import org.simplejavamail.api.mailer.config.AsyncExecutionConfig;
+import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
+import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.mailer.internal.MailSubmissionReceiptImpl;
+
+import java.lang.reflect.Proxy;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Offline checks of the example's decisions and shutdown ordering; no SMTP. */
 public final class FieldGuideExamplesTest {
@@ -49,7 +54,49 @@ public final class FieldGuideExamplesTest {
         verifyReplacement(true);
         verifyReplacement(false);
         verifyUnsignedPartnerDocumentIsHeld();
-        System.out.println("PASS: recipient decisions, shutdown order, SMTPUTF8 and replacement credentials, plus an unsigned partner document held before processing; no SMTP");
+        verifyInvoiceClaims();
+        System.out.println("PASS: recipient decisions, shutdown order, SMTPUTF8, replacement credentials, "
+            + "unsigned partner document and invoice claims through both dispatch paths. No SMTP.");
+    }
+
+    private static void verifyInvoiceClaims() throws Exception {
+        SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
+        Object claim = new Object();
+        var tracked = new CompletableFuture<Object>();
+        var claims = new AtomicInteger();
+        var dispatcher = FieldGuideExamples.invoiceDispatcher(
+            () -> claims.getAndIncrement() == 0 ? Optional.of(claim) : Optional.empty(),
+            job -> mail.emailBuilder().startingBlank().fixingMessageId("<attempt@billing.example.test>")
+                .from("billing@example.test").to("buyer@example.test")
+                .withPlainText("Invoice").buildEmail(),
+            (job, send) -> send.getOutcome().thenAccept(result -> tracked.complete(job)),
+            (job, failure) -> tracked.completeExceptionally(failure));
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
+                 .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withQueueCapacity(0).build()).buildMailer();
+             var invoices = FieldGuideExamples.registerInvoicesPaused(mailer, dispatcher)) {
+            invoices.wakeUp();
+            check(claims.get() == 0, "A new job waits while the registration is paused");
+            invoices.resume();
+            check(tracked.get(15, TimeUnit.SECONDS) == claim, "The callback handed off the same claim");
+        }
+
+        var held = new ArrayList<Object>();
+        var failing = FieldGuideExamples.invoiceDispatcher(() -> Optional.of(claim),
+            job -> { throw new IllegalStateException("Cannot sign"); },
+            (job, send) -> { throw new AssertionError("A failed preparation cannot be sent"); },
+            (job, failure) -> held.add(job));
+        try (Mailer mailer = mail.mailerBuilder().withSMTPServer("localhost", 1)
+                .withConnectionPoolConfig(ConnectionPoolConfig.builder().withCoreSize(0).withMaxSize(1).build())
+                .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withThreadPoolSize(1).withQueueCapacity(0).build())
+                .buildMailer()) {
+            try (var occupied = mailer.async().sendReservation().reserveIfAvailable().orElseThrow()) {
+                FieldGuideExamples.runScheduledTurn(mailer, failing);
+                check(held.isEmpty(), "A busy scheduled turn left the job in storage");
+            }
+            FieldGuideExamples.runScheduledTurn(mailer, failing);
+            check(held.size() == 1 && held.get(0) == claim, "Signing failure retained the claim for review");
+            check(mailer.getAsyncQueueSnapshot().orElseThrow().getReservedCount() == 0, "Unused place returned");
+        }
     }
 
     private static void verifyUnsignedPartnerDocumentIsHeld() {

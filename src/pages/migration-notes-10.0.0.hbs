@@ -243,7 +243,7 @@ Mailer mailer = mail.mailerBuilder()
     <h3>Get the result in the background</h3>
     <p>For the old <code>true</code> argument, keep the send handle. Its completion reports preparation, scheduling and send failures.
       The receipt describes SMTP submission. Final delivery can happen later.</p>
-<pre><code class="language-java">MailSend&lt;MailSubmissionReceipt&gt; send = mailer.async().sendMail(email);
+<pre><code class="language-java">MailSubmission send = mailer.async().sendMail(email);
 send.getCompletion().whenComplete(this::recordResult);</code></pre>
     <p>Previously relied on <code>sendMail(email)</code>, <code>sendMailAndGetReceipt(email)</code> or a builder-wide mode?
       Remove the builder’s <code>.async()</code> and reads of <code>isAsync()</code> on the builder or <code>OperationalConfig</code>.
@@ -1169,7 +1169,9 @@ Email convertedWithMainMail = mainMail.converter()
       relying on the former cause chain.</li>
       <li><strong>Rejection before execution.</strong> Move your library scheduling-error handler from
       <code>RejectedExecutionException</code> to <code>MailSendRejectedException</code>, a
-      <code>MailException</code> subtype. A borrowed executor's original rejection is still the cause. Ordinary
+      <code>MailException</code> subtype. If you caught <code>IllegalArgumentException</code> when an already
+      shut down executor refused an asynchronous connection test, handle <code>MailSendRejectedException</code>
+      on the future instead. A borrowed executor's original rejection is still the cause. Ordinary
       executor errors elsewhere in your application keep their existing handling.</li>
       <li><strong>Failures in your code.</strong> A RuntimeException from your <code>CustomMailer</code> or lazy
       batch iterable reaches you directly now. Review <code>catch (MailException ...)</code> blocks that also
@@ -1261,6 +1263,12 @@ boolean positiveReply = receipt.getSmtpResponse()
     <p>When a clustered send selects B's SMTP connection, it now uses B's Email defaults, overrides and validation settings too.
       Releases since 8.0.0 instead applied the Mailer you called, A, even if B actually sent the email. This could put A's relay-specific header,
       sender or BCC recipients on mail submitted through B.</p>
+    <p>Previously, a send could wait on a full member while another had room. Round-robin and random selection now choose
+      among eligible members with room. If all are busy, the send waits for any member. A particular relay may therefore
+      handle a different share of your mail at peak times. Use separate cluster keys if a workload must stay on one relay.</p>
+    <p>If you previously gave a logging-only Mailer the same cluster key as a live Mailer, only live SMTP
+      members now contribute to that cluster. Configure the pool on the first live member. You can still
+      use a logging-only Mailer to test its own configured endpoint explicitly.</p>
     <p>Review every registered member's templates. Put common requirements on each member and relay-specific values on the member that needs them.
       B is prepared from the original Email, not from an intermediate copy containing A's ordinary template. The correction also applies without
       a failover relationship. See the <a href="/smtp-connection-failover.html#section-ownership">ownership matrix</a>.</p>
@@ -1874,6 +1882,10 @@ MimeMessage encrypted = MailerHelper.signAndOrEncryptMessageWithSmime(
       null Email, still throw directly. Your executor may use caller-runs behavior, so this does not guarantee a different physical thread.</p>
     <p>If application code depended on caller-thread validation side effects or their ordering before admission, move that work explicitly or update
       it for executor execution. Synchronous sends still perform the work on the caller.</p>
+    <p>The built-in send workers used to inherit <code>InheritableThreadLocal</code> values from whichever caller
+      happened to start them. They now start without those values and use the context class loader present when
+      you build the Mailer. Pass per-job data explicitly. If a framework needs to propagate context to its workers,
+      supply its executor through <code>AsyncExecutionConfig.builder().withExecutorService(...)</code>.</p>
   </div></section>
   <h2 id="api-construction">Use public contracts instead of constructing library results</h2>
   <section><div class="wide">
@@ -2635,8 +2647,14 @@ MailSubmissionReceipt receipt = send.getCompletion().get();</code></pre>
 
     <details class="doc-disclosure">
       <summary>Callbacks, supplied executors and connection tests</summary>
-      <p>Wait on your application’s shutdown thread. Blocking <code>close()</code> in a send worker or inline callback
-        is rejected because it would wait for its own work. From that callback, call <code>closeAsync()</code> and return.</p>
+      <p>Wait on your application’s shutdown thread. A blocking <code>close()</code> now throws <code>IllegalStateException</code>
+        if the caller would wait for its own work. This can also happen when closing another Mailer would occupy the last
+        shared worker it needs, or make callbacks on that executor wait on each other. In a callback, call
+        <code>closeAsync()</code> and return before waiting elsewhere.</p>
+      <p>If a pooled connection’s token supplier or provider calls <code>close()</code> on another Mailer, move the
+        wait out of that callback too. During worker registration, pool setup, validation, abort or cleanup, blocking close now throws
+        <code>IllegalStateException</code> for any Mailer or standalone batch executor whose shutdown is unfinished.
+        Use <code>mailer.closeAsync()</code> or <code>batch.shutdown()</code> and let the application wait elsewhere.</p>
       <p>Shutdown also drains synchronous sends and this Mailer’s work on a supplied executor. Your application closes that
         executor separately after its users finish. Accepted sends keep their existing deadlines. Run connection tests before
         shutdown. A queued async test that starts after closing is rejected, so use a new Mailer for future tests.</p>
@@ -2655,8 +2673,11 @@ MailSubmissionReceipt receipt = send.getCompletion().get();</code></pre>
       <p>Use <code>shutdown()</code> to drain work and <code>shutdownNow()</code> to request forced shutdown. Both keep
         their names and types. In 9.3.6 they shared a mutable future. Each call now returns an independent view.
         Cancellation, manual completion, <code>orTimeout(...)</code> and <code>completeOnTimeout(...)</code> leave actual cleanup running,
-        and a later <code>close()</code> waits for it. A worker startup <code>Error</code> propagates. Graceful shutdown can then skip the operation that never started.</p>
-      <p>Wait for shutdown on the application thread. A blocking close from an executor callback or inline continuation throws
+        and a later <code>close()</code> waits for it. An <code>Error</code> starting a send worker still propagates. Graceful shutdown
+        can then skip the operation that never started. If the dedicated cleanup thread fails to start, its shutdown futures fail.
+        Call shutdown again to retry cleanup on the closed facade.</p>
+      <p>Wait for shutdown on the application thread. A blocking close from a supplied executor while it still owes the task,
+        from the task itself or from an inline completion callback throws
         <code>IllegalStateException</code> before shutdown begins. In particular, <code>thenRun(batch::close)</code> can execute on the
         worker that completes the task. Use <code>shutdown()</code> or <code>shutdownNow()</code> in the callback and return.
         The owner of a supplied executor closes it separately. See <a href="smtp-connection-pooling.html#option-batch-facade">standalone pooling</a>.</p>
@@ -2667,10 +2688,10 @@ MailSubmissionReceipt receipt = send.getCompletion().get();</code></pre>
   <a href="#mail-send-execution-control" id="mail-send-execution-control" class="section-link h2">&sect;</a>
   <h2>Update stored async results to MailSend</h2>
   <section><div class="wide">
-    <p>If your code stores the <code>CompletableFuture</code> returned by an async send, store a <code>MailSend&lt;MailSubmissionReceipt&gt;</code>
+    <p>If your code stores the <code>CompletableFuture</code> returned by an async send, store a <code>MailSubmission</code>
       instead and call <code>getCompletion()</code> to obtain the future. You can still wait for the result or attach completion handlers.
       Asynchronous simple batches return <code>MailSend&lt;Void&gt;</code>:</p>
-<pre><code class="language-java">MailSend&lt;MailSubmissionReceipt&gt; send = mailer.async().sendMail(email);
+<pre><code class="language-java">MailSubmission send = mailer.async().sendMail(email);
 CompletableFuture&lt;MailSubmissionReceipt&gt; completed = send.getCompletion();</code></pre>
     <p>The future returned by <code>getCompletion()</code> reports the result; it does not control the send. Cancelling that future, completing it
       manually, or applying <code>orTimeout(...)</code> does not stop SMTP work. Each call to <code>getCompletion()</code> returns a separate future;

@@ -124,14 +124,24 @@ System.out.println("Encoded bytes: " + preview.getEncodedSize());
 System.out.println("Envelope recipients: " + preview.getEnvelopeRecipients());</code></pre>
       <p><code>MailRehearsal</code> is an immutable snapshot with the effective Email, a copy of the EML bytes, encoded size, Message-ID and
         envelope sender and recipients. Sending the original Email later prepares it again, so dates, boundaries, IDs and cryptographic output can differ.</p>
+      <p>To keep the version you inspected, <a href="/integration-toolbox.html#section-finalize-for-queue">finalize the full rehearsal</a>
+        with <code>mail.integration().finalizeForQueue(preview)</code>. Archive the bytes from the returned Email so the archive includes
+        any final line break needed for SMTP. Call <code>preview.getDeliveryEnvelope()</code> to inspect
+        the delivery instructions, including whether the relay must support DSN. If you save the content
+        and instructions separately, use the <a href="/integration-toolbox.html#section-stored-envelope">finalized Email's envelope</a>.</p>
       <details class="doc-disclosure" id="rehearsal-recipient-addresses">
         <summary>Envelope overrides and routes</summary>
         <p><code>getEnvelopeRecipients()</code> lists the immutable transport addresses in order. A named
           group such as <code>Team:alice@example.org,bob@example.org;</code> can occupy one entry. If you redirected the message to a test inbox
           using <code>withOverrideReceivers(...)</code>, those are the addresses you’ll see.</p>
-        <p>Typed overrides receive the configured address validation, encoded-word protection and name/address injection checks after defaults
-          and overrides. Raw custom <code>To</code>, <code>Cc</code> and <code>Bcc</code> retain the mailbox-validation escape hatch. General injection
-          checks, mandatory locks and warnings-only settings still apply.</p>
+        <p>Imported <code>Newsgroups</code> entries may look like mailboxes in that list. When a news destination
+          is present, the typed SMTP envelope and queue finalization are unavailable. Supply the complete
+          SMTP receiver list explicitly and rehearse again.</p>
+        <p>Use <code>rehearsal.getDeliveryEnvelope().getRecipients()</code> to check individual notification preferences. Each occurrence
+          has its own entry, so you can distinguish two deliveries to the same address. An empty preference inherits the
+          shared email or provider setting.</p>
+        <p>Delivery overrides and visible recipients go through the configured address checks. This includes recipients
+          added through generic <code>To</code>, <code>Cc</code> and <code>Bcc</code> headers.</p>
         <p>Rehearsal uses the Mailer you call. It leaves cluster and failover route selection to the actual send, which may use a Mailer with
           different defaults, overrides or security settings.</p>
       </details>
@@ -166,6 +176,11 @@ MailRehearsal previewAfterClose = mailer.rehearse(receiptEmail);</code></pre>
       <p>
         Choose <code>mailer.sync().testConnection()</code> for a blocking health check, or
         <code>mailer.async().testConnection()</code> for a future. Both include connection cleanup before reporting completion.
+      </p>
+      <p>
+        If the Mailer is already closing, the futures from <code>testConnection()</code> and <code>probeConnection()</code>
+        fail with <code>IllegalStateException</code> before scheduling. This leaves the queue rejection counts unchanged.
+        If an executor refuses a check, look for <code>MailSendRejectedException</code> and its reason.
       </p>
     </div>
 
@@ -504,7 +519,8 @@ Failure at STARTTLS: STARTTLS did not complete.</code></pre>
           or its abort state. The provider must support the Angus transport-socket hook.</li>
         <li><strong>Timing and cancellation.</strong> The provider timeouts apply. The mail-send deadline and mail-send observer apply to sends.
           The reported elapsed time starts when the probe begins running, after any executor queue wait. An in-flight probe continues after
-          its future is cancelled.</li>
+          its future is cancelled. Closing the Mailer stops new checks and waits for any running check to release its connection.
+          A probe still queued on your executor checks for shutdown before it opens a connection.</li>
         <li><strong>Trust settings.</strong> The probe uses your trust settings, hostname checks and supplied socket factories. If you configured
           a verifier by class name, it still runs and the report leaves TLS details unavailable.</li>
         <li><strong>Provider support.</strong> The built-in adapter supports Angus SMTP and SMTPS. Other providers need a
@@ -615,8 +631,22 @@ Jakarta Mail properties:
       <p>Monday’s digest job ran on time, but the messages are still trickling out. Take a snapshot with
         <code>mailer.getAsyncQueueSnapshot()</code> to see if work is piling up inside the Mailer.</p>
       <ul>
+        <li>Check <code>getReservedCount()</code> for <a href="sending-and-execution.html#section-capacity">held admission places</a>.
+          With one worker and zero waiting places, a report being prepared can explain an idle worker and a full Mailer.</li>
+        <li>Is the queue empty but the Mailer still full? A cancelled or expired task leaves the queue right away.
+          Its place can stay occupied while the completion worker reports an earlier result. An admitted
+          retry whose worker failed to start can also hold a place this way.
+          <code>getPendingCompletionCount()</code> counts these places until reporting starts.
+          The callback already running and retries still waiting for admission are excluded.</li>
         <li>Compare the waiting task and active worker counts to their configured limits. A worker waiting for a pool lease still counts as active.</li>
-        <li>Check the shutdown flag and cumulative rejection counts to see whether new work is being refused.</li>
+        <li>With one worker and zero waiting places, an <a href="/sending-and-execution.html#section-inline-completion">inline completion</a>
+          can still occupy the worker. If it submits the next email immediately, that send can report <code>QUEUE_FULL</code>.</li>
+        <li>An invoice waiting for a retry releases its worker. When its delay ends, the invoice
+          <a href="/sending-and-execution.html#section-retry-contention">competes for a new place</a>.
+          If that fails, look for the original SMTP refusal and the suppressed scheduling failure.</li>
+        <li>Check the shutdown flag and cumulative rejection counts to see whether new work is being refused.
+          <code>CAPACITY_WAIT_TIMED_OUT</code> counts expired queue waits. If the total send deadline ends the wait,
+          the send reports a timeout and that counter stays unchanged.</li>
         <li>Take another snapshot as work progresses. Each one is an estimate at the time you read it and contains no message content.</li>
       </ul>
       <p>An async simple batch counts as one task, and async connection tests count alongside sends. If you supplied your own executor,
@@ -630,14 +660,16 @@ Jakarta Mail properties:
     </div>
     <div class="side">
 <pre><code class="language-java small">mailer.getAsyncQueueSnapshot().ifPresent(queue -&gt; {
-    logger.info("Mail queue: {}/{}, active workers: {}/{}, closing: {}",
+    logger.info("Mail queue: {}/{}, active workers: {}/{}, reserved: {}, pending reports: {}, closing: {}",
         queue.getQueuedCount(), queue.getConfiguration().getCapacity(),
-        queue.getActiveCount(), queue.getWorkerLimit(), queue.isShutdown());
+        queue.getActiveCount(), queue.getWorkerLimit(), queue.getReservedCount(),
+        queue.getPendingCompletionCount(), queue.isShutdown());
     logger.info("Rejected operations: {}", queue.getRejectionCounts());
 });</code></pre>
-<pre><code class="language-text small">Mail queue: 100/100, active workers: 4/4, closing: false
+<pre><code class="language-text small">Mail queue: 98/100, active workers: 4/4, reserved: 0, pending reports: 2, closing: false
 Rejected operations: {QUEUE_FULL=12, CAPACITY_WAIT_TIMED_OUT=0,
-    CAPACITY_WAIT_INTERRUPTED=0, EXECUTOR_SHUT_DOWN=0}</code></pre>
+    CAPACITY_WAIT_INTERRUPTED=0, EXECUTOR_SHUT_DOWN=0,
+    EXECUTOR_REJECTED=0, RESERVATION_EXPIRED=0}</code></pre>
     </div>
   </section>
 

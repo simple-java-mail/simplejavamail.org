@@ -101,6 +101,13 @@ test("visible Java snippets are present verbatim in the downloadable examples", 
   assert.equal((html.match(/class="journal-captioned"/g) || []).length, allBlocks.length);
 });
 
+test("the archive recipe uses the same finalized Email for storage and submission", () => {
+  const recipe = body.split("### Reproduce last month")[1].split("\n### ")[0];
+  assert.match(recipe, /finalizeForQueue\(/);
+  assert.match(recipe, /getDeliveryEnvelope\(\)/);
+  assert.match(recipe, /fromEmail\(ready\)\.toEmlBytes\(\)/);
+});
+
 test("local indexes derive all scenario links from the directory without changing the rail", () => {
   const result = fieldGuideSections(html, groups);
   const indexes = [...result.matchAll(/<nav class="field-guide-section-toc"[\s\S]*?<\/nav>/g)];

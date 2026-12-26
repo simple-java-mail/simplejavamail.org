@@ -433,6 +433,17 @@ try (Mailer mailer = builder.buildMailer()) {
       Delivery, returning DSNs and downstream compliance depend on the rest of the route.</p>
 
     <details class="doc-disclosure">
+      <summary>Reusing a completed Email as a template</summary>
+      <p>Say finance gives another service an Email with its archive address and a mandatory request for failure reports.
+        That service uses the Email as a template on its own Mailer. When the template adds the archive recipient,
+        the address stays out of the Bcc header. The notification request stays mandatory when the template supplies it.</p>
+      <p>Suppose the service skips the template’s Bcc recipients but keeps its notification request.
+        It still needs a relay that supports DSN. If the service supplies its own request instead of the default,
+        the unused default contributes no requirement. A duplicate Bcc entry skipped during merging likewise
+        leaves the original entry alone. The sending factory always applies its own locks.</p>
+    </details>
+
+    <details class="doc-disclosure">
       <summary>Exact EML headers and signing requirements</summary>
       <p>A matching readable header can satisfy a lock as it stands. Duplicate Subject, From or Reply-To fields make a lock
         on that field ambiguous and are rejected. A single Reply-To field may contain multiple addresses. An opaque signature
@@ -445,8 +456,9 @@ try (Mailer mailer = builder.buildMailer()) {
           username or password, let <code>mailerBuilder()</code> create the Session. Even a matching visible username leaves
           room for an Authenticator or cached credentials to choose another account. A custom TLS configuration is rejected
           if the factory cannot check its TLS locks.</li>
-        <li><strong>CustomMailer.</strong> The callback receives the governed message and owns its transport and delivery envelope.
-          A lock on either, including archive recipients, is rejected. Content rules applied by Simple Java Mail still apply.</li>
+        <li><strong>CustomMailer.</strong> The callback owns its transport and delivery envelope. The sending factory rejects a
+          lock on either, including a required archive recipient. An Email approved elsewhere can still carry a mandatory
+          notification request. <a href="/configuration.html#section-custom-mailer">Check it before calling your service</a>.</li>
         <li><strong>Clusters.</strong> Check both the invoking Mailer's restrictions and the selected destination's SMTP configuration.
           Ordinary sends, batches and open-connection sends all retain the message requirements.</li>
         <li><strong>DSN and TLS.</strong> Locked DSN requests require explicit provider support and a server that advertises DSN.
