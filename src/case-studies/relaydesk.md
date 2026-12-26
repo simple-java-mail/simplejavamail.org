@@ -266,7 +266,7 @@ Kestrel's limits tell Sam what RelayDesk may use, not what it needs to use. He c
 
 *In this illustrative route profile, four connections per relay meet measured demand. Sam selects six for headroom, still below RelayDesk's own ceiling and the share Kestrel allows this deployment.*
 
-Here's how those application settings reach SJM, with the [batch module](/modules.html#batch-module) installed. The factory carries shared message settings and compatible connection requirements; customer-specific hosts and credentials enter through the arguments below. They must agree with any explicit imported connection declarations. The unreleased 10.0.0 line's default [connection conflict policy](/understanding-configuration.html#connection-conflicts) stops construction if an old deployment value names a different route:
+Here's how those application settings reach SJM with the [batch module](/modules.html#batch-module) installed. The factory carries shared message settings and compatible connection requirements. Customer-specific hosts and credentials enter through the arguments below. The default [connection conflict policy](/understanding-configuration.html#connection-conflicts) stops construction if an old deployment value names a different route.
 
 ```java code-small
 static Mailer createMailer(SimpleJavaMail mail, UUID clusterKey,
@@ -316,7 +316,7 @@ When Sam sizes this route, he budgets RelayDesk's local workers and in-memory qu
 
 [Polar Meridian's Dispatcher](/case-studies/polar-meridian.html#getting-mail-jobs-to-share-not-compete) shows this application layer in more detail. It leaves the durable backlog in a database, divides shared capacity among traffic classes and only hands work to SJM when it is ready to run. RelayDesk applies the same pattern across customer routes instead.
 
-A job runner that has already claimed a reply and selected its customer route can pass that reply to an [Integration Toolbox worker](/integration-toolbox.html#section-send-claimed-job) using the customer's Mailer. RelayDesk's dispatcher also uses the Mailer's async admission result to decide when to stop taking replies for that route.
+A job runner that has already claimed a reply and selected its customer route can pass that reply to an [Integration Toolbox worker](/integration-toolbox.html#section-send-claimed-job) using the customer's Mailer. Sam’s dispatcher can go a step earlier and [wait for room on the customer’s route](#when-a-customer-s-pool-has-room) before claiming anything.
 
 #### Probe the route before accepting replies
 
@@ -363,7 +363,9 @@ SJM checks the capabilities on the actual sending connection. A missing required
 
 #### Retire a route by closing its Mailers
 
-Idle connection expiry only releases unused SMTP connections; it does not retire the reusable `Mailer`. When RelayDesk removes a customer route, its Dispatcher stops assigning new jobs to that route across every backend instance, leaving unscheduled replies in the database. Each instance then calls [`Mailer.close()`](/sending-and-execution.html#section-mailer-lifecycle) on every Mailer belonging to the route. SJM rejects further submissions to those Mailers, drains the work they already accepted and finally releases their executors and connection-pool registrations. RelayDesk coordinates the route; SJM shuts down each Mailer gracefully. The same automated lifecycle handles an approved credential replacement.
+Idle connection expiry releases unused SMTP connections. The Mailer stays available for the next reply. When RelayDesk removes a route, its Dispatcher stops forwarding wake-ups to the old registration on every backend instance. Each instance waits for [`registration.closeAsync()`](/sending-and-execution.html#section-retiring-a-listener) so a callback already preparing a reply can hand it off. Waiting jobs stay in the database.
+
+Each instance then calls [`Mailer.close()`](/sending-and-execution.html#section-mailer-lifecycle) on every Mailer belonging to the route. SJM rejects further submissions to those Mailers, drains the work they already accepted and finally releases their executors and connection-pool registrations. The same steps give Sam time to replace credentials safely.
 
 ### Protect Kestrel's wholesale replies
 
@@ -405,7 +407,7 @@ Kestrel's broken European credentials shouldn't stop its US operation or Juniper
 
 ### The Dispatcher gives each customer a turn
 
-RelayDesk's dispatcher regularly checks the database for waiting replies and gives each customer a turn when their concurrency and sending-rate limits permit. It only hands a job to Simple Java Mail when the job can run; until then, the reply stays safely in the database:
+RelayDesk’s dispatcher gets a wake-up when a reply arrives or a customer’s pool has room. It can then give that customer a turn if the route is active and the customer’s limits permit. Until then, the reply stays in the database.
 
 ```mermaid
 %% journal: compact
@@ -440,9 +442,84 @@ flowchart LR
 
 *Kestrel EU waits for its administrator. Kestrel US and Juniper keep sending.*
 
-### Full queues return work to the Dispatcher
+### When a customer’s pool has room
 
-If a Mailer's workers and local waiting queue are full, Simple Java Mail [rejects the new attempt](/sending-and-execution.html#section-async-queue) before it starts. The dispatcher can then release the capacity it set aside for that job and leave the reply in the database for a later turn, rather than repeatedly trying or making the calling thread send it. With other failures, it must check whether SMTP accepted the message before trying again.
+Imagine checking each customer’s queue every fifty milliseconds. That’s a lot of trips to the database for a support desk that only gets a few replies a week. And if every connection is busy, the next reply might sit in a worker queue with a sending attempt already recorded against it.
+
+Sam wants to leave Maya’s reply in the database until Kestrel has room. Once he claims it and assigns a Message-ID, though, he wants to know the Mailer has a place for it. He [asks for both in one callback](/sending-and-execution.html#section-pool-grant).
+
+The two Kestrel EU Mailers share a cluster key, so room in either pool counts. Each active route has its own registration and a [preparer](/integration-toolbox.html#section-prepare-job) that knows how to compose its replies.
+
+```java
+replies = mail.integration().preparer(job -> composeReply(this, job));
+
+// In activate(Mailer approved, int approvedRevision)
+CapacityRegistration next = approved.capacity().listener()
+        .onAdmissionGrantedWhenPoolHasRoom(grant -> dispatchNext(approvedRevision, grant))
+        .registerPaused();
+mailer = approved;
+dispatch = next;
+next.resume();
+status = status.activate(approvedRevision);
+```
+
+*When Juniper has room, its own dispatcher gets a turn, even if Maya's reply is stuck.*
+
+Suppose another sender takes the last connection while Sam’s dispatcher waits its turn. The Mailer checks the pool again before calling Sam. If it’s full, the Mailer gives the place back and waits for room. RelayDesk hasn’t even queried the outbox yet.
+
+By the time the [Java helper](/assets/journal/articles/relaydesk/examples/RelayDeskMailExamples.java) runs, it already has a place on the Mailer. That's the `grant` in the code below. Sam keeps the returned `MailSubmission` so he can match the result to the reply he just claimed.
+
+```java
+Optional<T> next = claimNext.get();
+if (next.isEmpty()) {
+    return PullResult.WAIT_FOR_WORK;
+}
+T job = next.get();
+final MailSubmission send;
+final String attemptId;
+try {
+    Email reply = replies.prepare(job);
+    attemptId = reply.getId();
+    send = grant.sendMail(reply);
+} catch (RuntimeException failure) {
+    review.hold(job, null, null, failure);
+    return PullResult.CONTINUE;
+}
+// Only a storage worker updates the ticket. An unavailable worker leaves the attempt in SENDING.
+var recorded = send.getOutcome().<Void>handleAsync((outcome, startFailure) -> {
+    if (startFailure != null) {
+        review.hold(job, null, null, startFailure);
+    } else {
+        try {
+            recordOutcome.accept(job, outcome);
+        } catch (RuntimeException writeFailed) {
+            review.hold(job, outcome.getSubmissionReceipt().orElse(null), outcome.getObservationId(), writeFailed);
+        }
+    }
+    return null;
+}, storageWorkers);
+recorded.exceptionally(failure -> {
+    System.getLogger(RelayDeskMailExamples.class.getName()).log(System.Logger.Level.ERROR,
+            "Could not store reply attempt " + attemptId + " (" + originalFailure(failure).getClass().getSimpleName()
+                    + "). Reconcile this attempt before retrying.");
+    return null;
+});
+return PullResult.CONTINUE;
+```
+
+Here `T` is RelayDesk’s job type. The application’s `claimNext` checks the customer’s turn, permissions and quota, then claims a due reply and records the current settings revision and Message-ID. If preparation fails, Sam holds the job for review. The Mailer releases any unused place when the callback ends.
+
+What if Maya saves a reply while Sam is setting up the route? With `registerPaused()`, he can give the route its new registration before the first claim. A wake-up during that pause is remembered. When he calls `resume()`, the dispatcher also checks for replies saved before the registration was visible.
+
+Sam gives the database its own bounded `storageWorkers` executor. Once the Mailer has assigned an observation ID, `recordOutcome` gets the result for that reply. A rejected recipient or a failed cleanup can leave a useful receipt. Missing timings don’t change that. If the ID generator itself failed, the send never started and Sam holds the reply without a receipt.
+
+Sam keeps the storage future in `recorded` before attaching the warning. If the executor refuses an update, the warning logs the attempt’s Message-ID and failure type and leaves the reply in `SENDING` for investigation. If the task ran but the write failed, `review.hold` gets the available receipt and observation ID. It checks that the same attempt is still unfinished before saving the hold.
+
+Other senders can still use Kestrel’s connections while RelayDesk prepares Maya’s reply. She may have to wait for a connection, but another sender can’t take her place on the Mailer.
+
+When the queue is empty, the handler waits. Saving a new reply wakes the current registration for that route, so a quiet support desk can get going even if its connection pool has been idle for hours. If a quota stops dispatch, RelayDesk also wakes the route when the next job becomes eligible.
+
+What if the database saved the ticket but the connection broke before Sam got the confirmation? Retrying the same job ID can wake a reply that’s still waiting. It doesn’t put a reply already being sent back in the queue. After a database outage Sam checks unfinished attempts and wakes the route once the outbox is readable again.
 
 A worker waiting for an SMTP connection isn't available to another job, so the [claim timeout](/sending-and-execution.html#section-reusing-connections) keeps it from waiting indefinitely. The [send deadline](/sending-and-execution.html#section-send-deadlines) goes further, limiting the whole attempt with the managed SMTP transport used here. These settings keep work from getting stuck; deciding whose turn comes next still belongs to RelayDesk's dispatcher, which accounts for the customer's Mailers across every backend instance.
 
@@ -456,30 +533,35 @@ Before RelayDesk retries the waiting jobs, Sam needs to know what happened to th
 
 ### Tie every result to its sending attempt
 
-Alongside the saved conversation, reply and attachments, RelayDesk records each sending attempt before handing it to Simple Java Mail. That record ties the Message-ID to the customer, ticket, route and saved version of the SMTP settings used, so Sam can trace a failure even after the settings change. The [completion observer](/sending-and-execution.html#section-mail-send-observer) adds the result to the same record:
+Alongside the saved conversation, reply and attachments, RelayDesk records each sending attempt before handing it to Simple Java Mail. That record ties the Message-ID to the customer, ticket, route and saved version of the SMTP settings used, so Sam can trace a failure even after the settings change.
+
+`getOutcome()` gives Sam both the result of the operation and whatever the relay confirmed. Even a failed send can have an acceptance receipt. His ticket update checks both before showing “submitted”.
 
 ```java
-MailSendResultObserver observer = outcome ->
-    attemptResults.record(outcome.getInitialMessageId(), outcome);
+String state = outcome.isSuccessfulAndFullyAccepted() ? "SUBMITTED" : "HELD";
+String status = outcome.getSubmissionReceipt()
+        .map(receipt -> receipt.getStatus().name())
+        .orElse("NO_RECEIPT");
 ```
 
-*Attach the result to Maya's ticket and the SMTP settings used for that attempt.*
+*Sam can see a held reply with an accepted receipt if cleanup failed. He checks the receipt before considering another send.*
 
-The application helper `attemptResults` writes the result to RelayDesk's database, using the fixed initial Message-ID to find the attempt even if the transport reports another ID. Sam also gets the stages' timestamps in `MailSendOutcome`, although this callback doesn't report status changes as they happen.
+The application’s `recordOutcome` updates only the matching customer, job and attempt while it’s still marked `SENDING`. Sam uses the [completion observer](/sending-and-execution.html#section-mail-send-observer) on `observerWorkers` for timings. If those workers are busy and reject a notification, he still has the outcome for Maya’s ticket.
 
-Once the Dispatcher has capacity for Maya's job and has saved its attempt record, it resolves the route stored on that attempt to an active Mailer. For this job, that means Kestrel's European relay group:
+What if Anika changes the password just as Sam’s dispatcher gets a turn? The dispatcher locks the route row in PostgreSQL, checks the revision and the pause, then claims Maya’s reply in that same transaction. If the pause won, the reply stays in the queue. If the claim won, Sam can finish preparing the reply with the old settings. The database lock is already gone by then, so the route manager can wait for that callback with [`closeAsync()`](/sending-and-execution.html#section-retiring-a-listener).
+
+Sam can follow the change without waiting for SMTP. The operator’s page reads a single immutable `RouteStatus` with the tenant, revision, pause flag and number of retired Mailers. While an old send is draining, the page still shows the old revision as paused. Only after the new listener resumes does Sam see the new active revision.
 
 ```java
-Mailer tenantMailer = routeMailers.requireFor(savedAttempt.getRoute());
-// kestrelEu1
-
-MailSend<MailSubmissionReceipt> send =
-    tenantMailer.async().sendMail(reply);
+private PullResult dispatchNext(int approvedRevision, AdmissionGrant grant) {
+    return RelayDeskMailExamples.dispatchNextReply(grant, () -> claimNextReadyJob(database, tenant, approvedRevision),
+            replies, storageWorkers, RelayDeskApplication.this::recordOutcome, RelayDeskApplication.this::holdForReview);
+}
 ```
 
-*Submit Maya's reply through Kestrel; the configured observer records how the attempt finished.*
+*The helper submits through the grant and uses the returned handle to update the saved attempt.*
 
-`MailSend` is SJM's asynchronous send handle. Its `getCompletion()` lets a caller await the result; the observer above also captures failed attempts, including those that never produce a submission receipt.
+You can follow this call in the [runnable RelayDesk example](/patterns/relaydesk.html#follow-one-job). It gives each of two customers one relay and one worker. While the first customer's connection is busy, its next reply stays in PostgreSQL without a Message-ID. The other customer can still send. The example uses a fixed local allocation for each customer. RelayDesk's shared daily quotas and fair turns across regions belong to the larger service.
 
 ### Give Maya a result she can act on
 
@@ -489,7 +571,8 @@ With the attempt result saved, Maya can follow up without guessing. Kestrel's hu
 | --- | --- |
 | Saved reply, no attempt admitted yet | Waiting to send |
 | Authentication failed before submission | Sending paused; your mail administrator has been notified |
-| Receipt confirms SMTP acceptance | Submitted to your mail service |
+| Clean completion and confirmed acceptance for all recipients | Submitted to your mail service |
+| SMTP accepted the message but cleanup failed | Check the attempt before sending again |
 | Partial or unknown acceptance | Needs investigation; no automatic resend of the whole reply |
 | A later, validated delivery failure report | Bounced after submission |
 
@@ -541,7 +624,7 @@ outcome.getSubmissionReceipt().ifPresent(receipt -> {
 
 Simple Java Mail identifies recipients who could be retried, while RelayDesk decides whether it may try again and how long to wait. If final acceptance is unknown, Sam needs to investigate instead; without partial sending, the recipient rejection would have prevented the buyer from receiving the reply as well.
 
-The database write can fail too, so RelayDesk must surface failures from its limited `observerWorkers` pool and `attemptResults` helper. [Polar Meridian covers those failures](/case-studies/polar-meridian.html#when-the-archive-is-slower-than-smtp); if a crash leaves Sam without a result, he needs to investigate rather than automatically resend.
+What if the connection to the database drops just as Sam saves the result? The write might already have committed. The storage worker asks RelayDesk to hold the attempt only if it’s still marked `SENDING`. It also handles a failed ID generator before an outcome exists. If the executor refuses the write, `exceptionally` logs the problem and leaves the claim in place. Sam reconciles unfinished claims with the relay before considering another send. [Polar Meridian shows how to move slow writes to separate workers](/case-studies/polar-meridian.html#when-the-archive-is-slower-than-smtp).
 
 ## Update Kestrel's settings without stopping Juniper
 
@@ -573,7 +656,7 @@ sequenceDiagram
 
 ### Saving the credentials starts the replacement
 
-Saving revision 8 marks Kestrel EU as replacing. Every Dispatcher stops assigning new jobs to the route and leaves them in the database, while each backend instance's route manager calls [`Mailer.close()`](/sending-and-execution.html#section-mailer-lifecycle) on the old pair. Simple Java Mail rejects late submissions, drains accepted work and releases the old resources. That is appropriate for a routine password change; revoking credentials during a security incident might require different treatment of sends already in progress.
+Saving revision 8 marks Kestrel EU as replacing. Sam records the pause in the database so a restart during the change can’t reactivate the old password. Each dispatcher calls `dispatch.closeAsync()` and waits for active handlers to finish their handoffs. Waiting jobs stay in the database. The route manager calls [`Mailer.close()`](/sending-and-execution.html#section-mailer-lifecycle) on the old pair. Simple Java Mail drains accepted work and releases the old resources. Storage workers can still be writing results for the previous revision, which is why Sam includes the attempt ID in every update. At shutdown he drains these workers before closing the database.
 
 Using the same factory, cluster key, pool settings and local rate group, the route manager builds a new pair with the revision 8 credentials. It runs `probeConnection(true)` on each Mailer, followed by the controlled send test batch. If either replacement fails, the route stays paused and both new Mailers close rather than falling back to the old credentials. If both pass, the Dispatcher activates revision 8 and schedules a **new attempt**, linked to the same reply, for Maya’s confirmed authentication failure. Attempts with uncertain acceptance stay out of the automatic retry queue, so fixing the password cannot create a duplicate reply.
 

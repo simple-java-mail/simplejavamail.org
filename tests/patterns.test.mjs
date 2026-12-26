@@ -214,6 +214,22 @@ test("ten problem-led chapters link canonical downloads and keep Journal separat
   }
 });
 
+test("the four applications with case-study dependencies offer a complete Docker context before startup", () => {
+  for (const slug of ["relaydesk", "polar-meridian", "custom-handoff", "aws-correspondence"]) {
+    const article = readFileSync(new URL(`../src/strategic-patterns/${slug}.md`, import.meta.url), "utf8");
+    const setup = article.split("## Start here")[1].split("docker compose")[0];
+    assert.match(setup, /\/assets\/guides\/integration-patterns\/strategic-patterns\.zip/, slug);
+    assert.match(setup, /git clone --recurse-submodules .*codex\/10\.0\.0/, slug);
+    assert.match(setup, /simplejavamail\.org\//, slug);
+  }
+});
+
+test("the capacity walkthrough links to the RelayDesk waiting-job demonstration", () => {
+  const sending = readFileSync(new URL("../src/pages/sending-and-execution.hbs", import.meta.url), "utf8");
+  assert.match(sending, /id="section-pull-dispatch"[\s\S]*?components\/pattern-examples topic="dispatch-capacity"/);
+  assert.ok(patternExamples("dispatch-capacity").some(example => example.href === "/patterns/relaydesk.html#tenant-isolation"));
+});
+
 // The website can be checked out by itself. Validate Java/README links when its matching SJM workbench is available too.
 const hasWorkbenchCheckout = existsSync(new URL("../../tools/integration-patterns/README.md", import.meta.url));
 
@@ -238,6 +254,9 @@ test("every teaching entry point names source that exists and a real starting me
     assert.ok(source.includes(`${method}(`), `${slug}: ${method} must still exist`);
     const readme = readFileSync(new URL(`../../tools/integration-patterns/${slug}/README.md`, import.meta.url), "utf8");
     assert.match(readme, /## Start here/);
+    if (["relaydesk", "polar-meridian", "custom-handoff", "aws-correspondence"].includes(slug)) {
+      assert.match(readme.split("docker compose")[0], /\.\.\/README\.md#prepare-the-case-study-sources/, slug);
+    }
     assert.match(readme, /## Follow one job/);
     assert.match(readme, /## Try /);
     for (const [, target] of readme.matchAll(/\]\(([^)]+\.java)\)/g)) {

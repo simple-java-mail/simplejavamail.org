@@ -1,5 +1,24 @@
 -- Application tables, NOT settings pushed to an SMTP provider.
 -- PostgreSQL. Provision limits administratively; producers must not edit them.
+-- Minimal shared outbox for JdbcDispatchLimits. The Docker application's PolarStorage
+-- also maintains the archive and adds settlement columns to existing demo installations.
+CREATE TABLE IF NOT EXISTS pm_jobs (
+    id TEXT PRIMARY KEY,
+    workload TEXT NOT NULL,
+    scenario TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'READY',
+    claim_token TEXT,
+    owner TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp(),
+    not_before TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp(),
+    expires_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp() + INTERVAL '1' HOUR,
+    waiting_group TEXT,
+    waiting_recipients INTEGER,
+    priority_until TIMESTAMP WITH TIME ZONE,
+    quota_attempt TEXT,
+    submission TEXT
+);
+
 CREATE TABLE mail_dispatch_limit (
     sending_quota_group VARCHAR(200) NOT NULL,
     workload VARCHAR(20) NOT NULL CHECK (workload IN ('URGENT', 'ROUTINE', 'BULK')),

@@ -199,23 +199,30 @@ The portal's input limits still apply; this check happens after the message has 
 
 The quotation-sharing loophole is closed, but the extra servers, overeager retry job and delayed password resets still need sorting out. Before changing more settings, the developers want to see what they're sending, on whose behalf and what happens to it. They add a small database-backed email archive and connect it to Simple Java Mail's [completion observer](/sending-and-execution.html#section-mail-send-observer).
 
-The dispatcher stores the message before sending. Each attempt gets its own Message-ID, so the observer can find the right record. `archive` is their application's database repository and `mail` is its configured `SimpleJavaMail` factory:
+They need to tie the queued job to each attempt to send it. One invoice might have two attempts, each with its own Message-ID. In their `MailDispatcher`, they set up an [Integration Toolbox preparer](/integration-toolbox.html#section-prepare-job) once. Each time they give it a job, it makes a fresh copy of the draft and assigns the attempt its own ID.
 
 ```java
-MailSend<MailSubmissionReceipt> sendArchived(String accountId, Email queuedEmail) {
-    Email email = mail.emailBuilder()
-        .copying(queuedEmail)
-        .fixingMessageId("<" + randomUUID() + "@staple-and-sons.com>")
-        .buildEmail();
+attempts = mail.integration().preparer(job -> mail.emailBuilder()
+    .copying(job.getEmail())
+    .fixingMessageId("<" + UUID.randomUUID() + "@staple-and-sons.com>")
+    .buildEmail());
+```
 
-    archive.insertAttempt(email.getId(), accountId, email);
-    return mailer.async().sendMail(email);
+With a place on the Mailer in hand (the `grant` below), they can record the attempt and submit it. If the archive insert fails, execution never reaches `sendMail`.
+
+```java
+private MailSubmission sendArchived(AdmissionGrant grant, QueuedMail job) {
+    Email email = attempts.prepare(job);
+    archive.insertAttempt(job.getId(), job.getClaimToken(), job.getAccountId(), email);
+    return grant.sendMail(email);
 }
 ```
 
-*Before send attempt: obtain Message-ID and store the attempt in the database.*
+*Give this attempt a Message-ID and save the record before the email leaves.*
 
-When the attempt finishes, the completion observer updates that record with the result. They configure the Mailer once and reuse it:
+Their archive repository implements `insertAttempt` for the dispatcher and `recordOutcome` for the result observer. Say two invoices have the same subject and go to the same customer. Which one did the relay accept? In one transaction, `insertAttempt` checks that the dispatcher still owns this claim and links the job ID and claim token to the attempt’s Message-ID from `email.getId()`. If the claim has changed, it throws before the email can leave.
+
+The observer uses that same Message-ID to add the result. They configure the Mailer once and reuse it.
 
 ```java
 Mailer mailer = mailerBuilder
@@ -247,7 +254,7 @@ flowchart LR
 
 ### Where the time goes
 
-They would also like to know what "slow" means before ordering anything else. The completion observer comes in handy again: when an attempt finishes, they log its available request, preparation, start and completion timestamps. From those they can work out how long preparation took, how long the send waited to execute and how long execution took. This happens in the completion callback, using the recorded times; they don't need a separate notification for every state change.
+They would also like to know what "slow" means before ordering anything else. The completion observer comes in handy again. They use the timestamps to see how long the send waited for a worker and the [diagnostic measurements](/analyzing-send-results.html#section-send-timings) to see how much of the worker's time went into preparing the email.
 
 For a password reset, their completion callback might produce this log entry:
 
@@ -258,22 +265,23 @@ For a password reset, their completion callback might produce this log entry:
     readyAt=2026-09-11T09:42:00.008Z
     startedAt=2026-09-11T09:42:02.408Z
     completedAt=2026-09-11T09:42:02.588Z
-    preparation=8ms  ready-to-start=2400ms  execution=180ms
+    ready-to-start=2400ms  execution=180ms  preparation=8ms
     submission=ACCEPTED
 ```
 
-Hardly any preparation, 2.4 seconds waiting to execute and 180 milliseconds executing. That gives them something to investigate besides the total queue length. Time spent in the application's database queue needs its own measurement, since that happens before the Simple Java Mail attempt.
+They waited 2.4 seconds for a worker. The worker spent 180 milliseconds on the email, including eight milliseconds of preparation. Time spent in the application's database queue needs its own measurement, since that happens before the Simple Java Mail attempt.
 
 While work is backing up, a [queue snapshot](/debugging.html#section-async-queue) shows what the Mailer's workers and waiting slots are doing:
 
 ```java
 mailer.getAsyncQueueSnapshot().ifPresent(queue ->
-    log.info("Mail workers={}/{} queued={} rejections={}",
+    log.info("Mail workers={}/{} queued={} reserved={} pendingReports={} rejections={}",
         queue.getActiveCount(), queue.getWorkerLimit(),
-        queue.getQueuedCount(), queue.getRejectionCounts()));
+        queue.getQueuedCount(), queue.getReservedCount(),
+        queue.getPendingCompletionCount(), queue.getRejectionCounts()));
 ```
 
-These are momentary estimates, not a promise that the next send will fit. The dispatcher still needs to handle rejection.
+These are momentary estimates. A dispatcher can already have a place reserved while it’s still loading the next email. A cancelled invoice can also hold a place while it waits for an earlier result callback to finish. That’s what `pendingReports` counts.
 
 ### Two workers, twenty waiting slots
 
@@ -288,7 +296,7 @@ The limits control four different things:
 
 Two connections don't mean two messages per second. The devs agree a recipient rate for bulk mail, divide it among deployments and store this instance's share in `recipientsPerMinutePerInstance`. SJM's [sending limits](/sending-and-execution.html#section-sending-limits) can pace that share; the [queue](/sending-and-execution.html#section-async-queue) and [pool](/smtp-connection-pooling.html#option-mailer) settings still control different resources.
 
-Their setup uses `batch-module` for the workers and connection pool; this trial configuration goes on top of the SMTP settings they already have, before the `buildMailer()` call above:
+The Mailer supplies the workers and `batch-module` supplies the connection pool. This trial configuration goes on top of the SMTP settings they already have, before the `buildMailer()` call above:
 
 ```java
 mailerBuilder
@@ -296,7 +304,7 @@ mailerBuilder
     .withAsyncExecutionConfig(AsyncExecutionConfig.builder()
         .withThreadPoolSize(2) // at most two executing async sends
         .withQueueCapacity(20) // keep the rest in the database
-        .rejectWhenFull() // tell the dispatcher to back off when full
+        .rejectWhenFull() // direct callers get an immediate rejection if all places are taken
         .build())
     // this instance's agreed share, counted by actual envelope recipients
     .withSendingLimitsConfig(SendingLimitsConfig.builder()
@@ -316,123 +324,113 @@ mailerBuilder
 
 The local rate group doesn't coordinate other processes or enforce an organisation-wide daily quota. Waiting for SJM's rate limit does consume the thirty-second [send budget](/sending-and-execution.html#section-send-deadlines), so the dispatcher shouldn't flood the local queue with jobs that cannot start in time. The two-second claim limit only covers obtaining a connection; managed Angus can also abort stuck socket I/O. A timeout still doesn't prove that the relay rejected the message, as the retry job is about to find out.
 
-`outbox` is their database queue, and `QueuedMail` supplies the database ID, account ID and `Email`. Both belong to their application, not Simple Java Mail.
+#### Leave the 23rd job in the database
 
-Those twenty waiting slots sit in front of the two workers. The database can hold thousands more messages. If both workers are busy and all twenty slots are occupied, the next offer is refused before any SMTP work starts. The failure comes back through the returned handle:
+Suppose 100 newsletter emails are due. Two workers are busy and twenty more emails are already waiting. The old dispatcher would fetch number 23, give it a Message-ID, write an archive entry and try to send it, only to hear that the queue was full. Then it would put that job back and wait five seconds before trying again. All that work just to find out it was too early!
 
-```java
-MailSend<MailSubmissionReceipt> send = sendArchived(queued.getAccountId(), queued.getEmail());
-CompletableFuture<MailSubmissionReceipt> completion = send.getCompletion();
-```
-
-The call still returns normally. With `rejectWhenFull()`, that completion has already failed with `MailSendRejectedException`, with reason `QUEUE_FULL`. The queue-full part of their completion handler stops fetching more work and returns this message to `outbox` with a five-second delay:
+Now they let the Mailer [give the dispatcher a place](/sending-and-execution.html#section-pull-dispatch) before it touches the next row. If none of those first 22 sends finishes, all 78 remaining jobs stay in the database. As soon as a place comes back, the Mailer invites the dispatcher to take another job.
 
 ```java
-completion.handle((receipt, failure) -> {
-    if (failure instanceof MailSendRejectedException
-            && ((MailSendRejectedException) failure).getReason() == QUEUE_FULL) {
-        stopThisPass.set(true);
-        outbox.defer(queued.getId(), Instant.now().plusSeconds(5));
-    }
-    return null;
-});
+registration = mailer.capacity().listener()
+    .onAdmissionGranted(this::sendNext)
+    .registerPaused();
+registration.resume(); // The first claim can now use the registration.
 ```
 
-Because the failed completion is already available, attaching the handler sets `stopThisPass` before the loop can claim another row. The existing sends keep their places in the Mailer. The dispatcher ends this pass and its scheduler calls it again five seconds later:
+*Each call to `sendNext` has room for one email. The database decides which one.*
 
-```java
-dispatcher.scheduleWithFixedDelay(this::dispatchPending, 0, 5, SECONDS);
-```
+Why take a job while both connections are busy? That gives the dispatcher time to prepare and archive the next email. The team is happy to keep up to twenty waiting. [Sam at RelayDesk](/case-studies/relaydesk.html#when-a-customer-s-pool-has-room) makes a different choice. He wants each customer’s replies to stay in the database while their SMTP pool is full.
 
 ### Before sending that invoice again
 
 Then there's that retry job, which has been helpfully putting work back into the queue. Consider an invoice that has been transmitted when the connection drops, before the final SMTP reply reaches the client. Did the relay accept it? The old job would schedule another send. That might give the customer *two copies* of the invoice.
 
-Simple Java Mail reports an [unknown submission result](/analyzing-send-results.html#section-unknown-acceptance) when it cannot establish whether the server accepted the message. The developers can inspect the archived submission result and recipient details before deciding whether to try again. A send refused before it could be scheduled can wait for a later attempt; a missing final reply needs investigation. Treating both as just "failed" was making more work for everyone.
-
-Only `QUEUE_FULL` is automatically retried here. A connection-claim timeout happens after a worker has started and is a different failure. That and other failures go on hold for review.
-
-If your job runner already sets the number of concurrent sends, the [Integration Toolbox worker](/integration-toolbox.html#section-send-claimed-job) can send the claimed invoice and return the receipt to that runner. Staple & Sons' dispatcher below uses the Mailer's async queue to admit work and decide when to stop claiming jobs.
+Simple Java Mail reports an [unknown submission result](/analyzing-send-results.html#section-unknown-acceptance) when it cannot establish whether the server accepted the message. The developers can inspect the archived submission result and recipient details before deciding whether to try again. A job that’s still waiting in the database has no attempt to retry. Once they’ve claimed a job, their dispatcher holds any failure for review.
 
 ### The dispatcher, in full
 
-Putting those pieces together, the dispatcher claims messages one at a time, feeds the Mailer until it refuses more work, then leaves the remaining backlog in the database. These methods live alongside `sendArchived()` in their application's `MailDispatcher` class. Its constructor receives the `mail` factory, `outbox`, `archive` and `mailer`:
+[Download MailDispatcher.java](/assets/journal/articles/staple-and-sons/examples/MailDispatcher.java) to follow the whole class. Its constructor takes the `mail` factory, a view of the database queue for one workload, the archive, a Mailer and the application’s storage executor. Here's the method the Mailer calls each time it grants a place.
 
 ```java
-private final ScheduledExecutorService dispatcher =
-    Executors.newSingleThreadScheduledExecutor();
-
-void startDispatching() {
-    dispatcher.scheduleWithFixedDelay(this::dispatchPending, 0, 5, SECONDS);
-}
-
-void dispatchPending() {
-    AtomicBoolean stopThisPass = new AtomicBoolean();
+private PullResult sendNext(AdmissionGrant grant) {
+    Optional<QueuedMail> next = outbox.claimNextDue(Instant.now());
+    if (next.isEmpty()) {
+        return PullResult.WAIT_FOR_WORK;
+    }
+    QueuedMail job = next.get();
+    final MailSubmission send;
     try {
-        while (!stopThisPass.get() && !dispatcher.isShutdown()) {
-            Optional<QueuedMail> next = outbox.claimNextDue(Instant.now());
-            if (next.isEmpty()) {
-                return;
-            }
-            QueuedMail queued = next.get();
-
-            MailSend<MailSubmissionReceipt> send;
-            try {
-                send = sendArchived(queued.getAccountId(), queued.getEmail());
-            } catch (RuntimeException failure) {
-                outbox.holdForReview(queued.getId(), failure);
-                throw failure;
-            }
-
-            send.getCompletion().handle((receipt, failure) -> {
-                if (failure instanceof MailSendRejectedException
-                        && ((MailSendRejectedException) failure).getReason() == QUEUE_FULL) {
-                    stopThisPass.set(true);
-                    outbox.defer(queued.getId(), Instant.now().plusSeconds(5));
-                    log.info("Mail queue full; pausing dispatch for five seconds");
-                } else if (failure == null) {
-                    outbox.markSubmitted(queued.getId());
-                } else {
-                    outbox.holdForReview(queued.getId(), failure);
-                }
-                return null;
-            }).exceptionally(failure -> {
-                stopThisPass.set(true);
-                log.error("Could not update queued mail {}", queued.getId(), failure);
-                return null;
-            });
-        }
+        send = sendArchived(grant, job);
     } catch (RuntimeException failure) {
-        log.error("Mail dispatch paused until the next poll", failure);
+        holdForReview(job, null, failure);
+        return PullResult.CONTINUE;
+    }
+    recordCompletion(job, send);
+    return PullResult.CONTINUE;
+}
+```
+
+The database claims one due row atomically and checks that the account is still allowed to send. So even if two deployments wake up at once, only one gets the job. The database gives that claim a fresh token. The job ID identifies the invoice, the token identifies the current claim and the Message-ID identifies the email attempt. A callback that finds the outbox empty returns `WAIT_FOR_WORK`. SJM gives back the unused place and waits for a wake-up.
+
+The portal connects the outbox to `workAvailable()` before starting each dispatcher. A job might arrive while the dispatcher is still starting up. That's fine. The first check on `resume()` will find it. From then on the portal calls `workAvailable()` after committing a new job. For a newsletter scheduled for Monday morning, the application's scheduler calls it when the newsletter becomes due. The same call can restart the checks after the developers have dealt with a database outage.
+
+```java
+public synchronized void workAvailable() {
+    if (!closed && registration != null) {
+        registration.wakeUp();
     }
 }
 ```
 
-The repository methods commit their changes, and `claimNextDue()` atomically reserves one eligible row so another deployment cannot pick it up too. It also checks that the account is still allowed to send. There is no need to load the whole backlog:
+Returning `CONTINUE` lets the Mailer offer another place while the last email is still going out. The dispatcher keeps the `MailSubmission` for that particular job. Its `getOutcome()` gives the dispatcher the same result the archive observer sees, even when SMTP refused the invoice.
+
+The developers want “submitted” to mean the relay accepted the invoice for every recipient and the send finished cleanly. A logging-only run, for example, can finish perfectly well without sending anything. If the application’s ID generator fails before SJM can create an outcome, they still know which job to hold.
+
+If cleanup fails after the relay accepts the invoice, the same outcome carries both facts. The dispatcher can keep the receipt with the hold, even if SJM couldn’t collect the timings. Resending that invoice could give the customer a second copy.
 
 ```java
-interface MailOutbox {
-    MailOutbox forWorkload(String workload); // view restricted to this workload
-    Optional<QueuedMail> claimNextDue(Instant now);
-    void defer(String id, Instant notBefore); // return to pending, with a delay
-    void markSubmitted(String id);           // SMTP submission succeeded
-    void holdForReview(String id, Throwable failure); // no automatic retry
+CompletableFuture<Void> recordCompletion(QueuedMail job, MailSubmission send) {
+    var recorded = send.getOutcome().<Void>handleAsync((outcome, startFailure) -> {
+        if (startFailure != null) {
+            holdForReview(job, null, startFailure);
+        } else {
+            recordResult(job, outcome);
+        }
+        return null;
+    }, storageWorkers);
+    recorded.exceptionally(failure -> {
+        // Rejection can reach us on an SMTP thread. Leave the claim intact for reconciliation.
+        System.getLogger(MailDispatcher.class.getName()).log(System.Logger.Level.ERROR,
+                "Could not record invoice " + job.getId() + ". Check the claim before sending again.");
+        return null;
+    });
+    return recorded;
 }
-```
 
-Suppose there are 100 due messages and none finishes during that first pass. Two are executing, twenty are waiting in the Mailer, the 23rd has been deferred and the other 77 haven't even been fetched. Each later poll feeds in more as space becomes available. The archive keeps the rejected attempt too; a later attempt gets its own Message-ID through `sendArchived()`.
-
-They start the dispatcher once when the application starts. At shutdown, they stop polling before closing the shared Mailer and letting it finish the sends it already accepted:
-
-```java
-void stopDispatching() throws Exception {
-    dispatcher.shutdown();
-    if (!dispatcher.awaitTermination(30, SECONDS)) {
-        throw new IllegalStateException("Mail dispatcher is still running");
+private void recordResult(QueuedMail job, MailSendOutcome outcome) {
+    if (outcome.isSuccessfulAndFullyAccepted()) {
+        try {
+            outbox.markSubmitted(job.getId(), job.getClaimToken(), outcome.getInitialMessageId());
+        } catch (RuntimeException writeFailed) {
+            // The relay already accepted this invoice. Keep that fact with the failed update.
+            holdForReview(job, outcome.getSubmissionReceipt().orElseThrow(), writeFailed);
+        }
+    } else {
+        holdForReview(job, outcome.getSubmissionReceipt().orElse(null), outcome.getFailure()
+                .orElseGet(() -> new IllegalStateException("SMTP acceptance could not be confirmed")));
     }
-    mailer.close();
 }
 ```
+
+`markSubmitted` saves the Message-ID with the job’s new state. That links the invoice to the copy the relay accepted, even if an earlier attempt is still in the archive.
+
+With `handleAsync`, the team moves the database work onto its own bounded executor, `storageWorkers`. The dispatcher returns `recorded` so the caller can wait for that work to finish. If the executor refuses the task, the caller still sees the failure. The separate `exceptionally` callback logs the job ID and leaves the claim for review. It can run on a sending thread, so it avoids another database call.
+
+Suppose the relay accepted an invoice, then the database connection dropped while the portal was saving the result. The next person looking at that invoice needs to see both facts. So `holdForReview` saves the available receipt alongside the error. A missing receipt leaves acceptance unresolved.
+
+The database might already have committed the first update. Both `markSubmitted` and `holdForReview` check the job ID, the claim token and the `CLAIMED` state in the same update. A late result can’t overwrite a newer claim or undo a committed update. If the hold also fails, the dispatcher logs the job ID and leaves the claim off the ready list while the developers check the archive and relay logs.
+
+If a job runner already manages concurrency, the [Integration Toolbox worker](/integration-toolbox.html#section-send-claimed-job) can also send a claimed invoice and return the receipt directly to that runner.
 
 They keep the two-worker `mailer` for bulk work and build a smaller one for account messages. Reusing the builder's SMTP, archive-observer and security settings doesn't change the Mailer they already built. Account mail gets its own pool and rate group, with its agreed share in `accountRecipientsPerMinutePerInstance`; the two shares together must fit their allocation across deployments:
 
@@ -453,15 +451,19 @@ Mailer accountMailer = mailerBuilder
     .buildMailer();
 
 MailDispatcher accountDispatcher = new MailDispatcher(
-    mail, outbox.forWorkload("account"), archive, accountMailer);
+    mail, outbox.forWorkload("account"), archive, accountMailer, storageWorkers);
 MailDispatcher bulkDispatcher = new MailDispatcher(
-    mail, outbox.forWorkload("bulk"), archive, mailer);
+    mail, outbox.forWorkload("bulk"), archive, mailer, storageWorkers);
 
+outbox.onAccountJobReady(accountDispatcher::workAvailable);
+outbox.onBulkJobReady(bulkDispatcher::workAvailable);
 accountDispatcher.startDispatching();
 bulkDispatcher.startDispatching();
 ```
 
-`forWorkload()` returns a filtered view of the same database outbox. Its claim query selects only that workload, with password resets and invoices marked `account`, and newsletters and quotation sharing marked `bulk` when queued. Each dispatcher has its own polling thread, Mailer workers and waiting slots, so newsletters cannot fill the account-mail queue. They stop both dispatchers at application shutdown. Both still use the relays, of course; the developers have to watch the combined load from all those deployments.
+The application's `forWorkload()` returns a `MailDispatcher.MailOutbox` for one workload. Both views use the same database. Their claim queries select password resets and invoices marked `account`, or newsletters and quotation sharing marked `bulk`. Each dispatcher has its own registration, Mailer workers and waiting slots, so newsletters cannot fill the account-mail queue. Both still use the relays, of course, and the developers have to watch the combined load from all those deployments.
+
+At shutdown the portal stops issuing wake-ups and closes both dispatchers. Each waits for `registration.closeAsync()` so a claim already underway can finish handing off its email. Then the portal closes the Mailers, lets `storageWorkers` finish writing the results and closes the database. [Why the order matters](/sending-and-execution.html#section-retiring-a-listener).
 
 They compare the timing figures while adjusting limits and watching the relays. Their ordinary 2,000 messages a day and occasional 20,000-message newsletter are a rather different workload from that 2.7-million-message half-hour. Once the legitimate traffic is comfortably handled, they can retire the extra relays. They're no longer trying to find the largest number that fits in `ConnectionPoolConfig.Builder.withMaxSize(...)`.
 
@@ -639,7 +641,7 @@ mailerBuilder
         .build());
 ```
 
-These settings restore the normal [certificate and hostname checks](https://www.rfc-editor.org/rfc/rfc8314.html#section-5.3). The empty `trustingSSLHosts()` call clears host-specific exceptions too. They remove the unsafe declarations from property sources and supplied Session settings as well: the unreleased 10.0.0 line's default [connection conflict policy](/understanding-configuration.html#connection-conflicts) rejects contradictory imported values rather than silently overwriting them. They also check custom socket factories and add the relay's private CA to the trust store if needed. On the next test run, untrusted certificates, wrong hostnames and missing TLS all stop the send.
+These settings restore the normal [certificate and hostname checks](https://www.rfc-editor.org/rfc/rfc8314.html#section-5.3). The empty `trustingSSLHosts()` call clears host-specific exceptions too. They remove unsafe declarations from property sources and supplied Session settings because the default [connection conflict policy](/understanding-configuration.html#connection-conflicts) rejects contradictory imported values. They also check custom socket factories and add the relay's private CA to the trust store if needed. On the next test run, untrusted certificates, wrong hostnames and missing TLS all stop the send.
 
 Once they've rebuilt the Mailer with those settings, they can repeat connection checks without sending a test email, using the [connection probe](/debugging.html#section-smtp-capabilities):
 
@@ -688,12 +690,9 @@ Email protectedPricingAgreement = pricingAgreementEmailBuilder
     .signWithSmime(companySigningConfig)
     .encryptWithSmime(partnerEncryptionConfig)
     .buildEmail();
-
-MailSend<MailSubmissionReceipt> send =
-    sendArchived(partnerAccountId, protectedPricingAgreement);
 ```
 
-The dispatcher uses the same archive helper and completion handling as before. In a test exchange, the partner decrypts the message and verifies the signature. A test client without the corresponding private key cannot read the PDF. The relays still forward the email as usual.
+Their outbox adapter builds this Email when loading the claimed agreement. Only the sending process needs access to the signing key. The archive keeps the approved document and attempt details, leaving the signing configuration out of storage. The dispatcher uses the same grant and completion handling as before. In a test exchange, the partner decrypts the message and verifies the signature. A test client without the corresponding private key cannot read the PDF. The relays still forward the email as usual.
 
 If the partner automates processing of that PDF, its application can check [the selected document's protection](/security.html#section-inspecting-received-protection) against an explicitly approved signing key before acting. A mathematically valid signature elsewhere or a claimed From address does not supply that approval. The [receiving recipe](/email-workload-field-guide.html#check-a-partner-document-before-processing-it) shows a process-or-hold decision while keeping usable bytes and retained original input distinct.
 

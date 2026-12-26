@@ -8,20 +8,23 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 /**
- * Illustrative PostgreSQL-backed dispatch limits. All dispatcher instances use
- * the same database and pre-provisioned sending-quota-group/workload rows; see dispatch-limits.sql.
- * This controls application admissions, not the precise instant SMTP transmits.
+ * Give an older request a chance to send when several dispatchers share a recipient allowance.
+ * A request that needs two places can otherwise lose every opening to a stream of smaller jobs.
+ * The outbox and the allowance ledger share one database. See dispatch-limits.sql and PolarStorage.
+ * This controls when the application admits a job. SMTP transmission may happen later.
  */
 public final class JdbcDispatchLimits implements PolarMeridianDispatcher.SendLimits {
     private final DataSource database;
+    private final String owner;
 
-    public JdbcDispatchLimits(DataSource database) {
+    public JdbcDispatchLimits(DataSource database, String owner) {
         this.database = database;
+        this.owner = owner;
     }
 
     @Override
-    public boolean tryAcquire(String attemptId, String requestId, String sendingQuotaGroup,
-            PolarMeridianDispatcher.Workload workload, int recipientCount) throws SQLException {
+    public boolean tryAcquireOrDefer(String attemptId, PolarMeridianDispatcher.Job job, String sendingQuotaGroup,
+            int recipientCount) throws SQLException {
         if (recipientCount < 1) {
             throw new IllegalArgumentException("Count all final envelope recipients before dispatch");
         }
@@ -29,21 +32,9 @@ public final class JdbcDispatchLimits implements PolarMeridianDispatcher.SendLim
             tx.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             tx.setAutoCommit(false);
             try {
-                Limit limit = lockLimit(tx, sendingQuotaGroup, workload);
-                if (limit.perSecond > 0 && limit.per24Hours > 0
-                        && (recipientCount > limit.perSecond || recipientCount > limit.per24Hours)) {
-                    throw new IllegalArgumentException("Message has more recipients than this workload can admit at once");
-                }
-                Instant now = databaseTime(tx);
-                Usage used = countUsage(tx, sendingQuotaGroup, workload, now);
-                if (recipientCount > limit.perSecond - used.lastSecond
-                        || recipientCount > limit.per24Hours - used.retainedDay) {
-                    tx.rollback();
-                    return false;
-                }
-                insertCharge(tx, attemptId, requestId, sendingQuotaGroup, workload, recipientCount, now);
+                boolean charged = chargeOrDefer(tx, job, attemptId, sendingQuotaGroup, recipientCount);
                 tx.commit();
-                return true;
+                return charged;
             } catch (SQLException | RuntimeException failure) {
                 try {
                     tx.rollback();
@@ -52,6 +43,105 @@ public final class JdbcDispatchLimits implements PolarMeridianDispatcher.SendLim
                 }
                 throw failure;
             }
+        }
+    }
+
+    private boolean chargeOrDefer(Connection tx, PolarMeridianDispatcher.Job job, String attemptId,
+            String group, int recipients) throws SQLException {
+        // Every instance takes the same locks in the same order. Only read the other jobs.
+        Limit limit = lockLimit(tx, group, job.workload);
+        Claim claim = lockClaim(tx, job);
+        Instant now = databaseTime(tx);
+        if (!now.isBefore(claim.expiresAt)) {
+            expireUnsentClaim(tx, job);
+            return false;
+        }
+        limit.requirePossibleSize(recipients);
+        Usage used = countUsage(tx, group, job.workload, now);
+        long dailyRoom = limit.per24Hours - used.retainedDay;
+        long secondRoom = limit.perSecond - used.lastSecond;
+        // An older job can wait for this second's charges to clear. It still has to fit a
+        // full second and what remains of the daily share, even if an operator changed the limits.
+        long largestEligibleJob = Math.min(dailyRoom, limit.perSecond);
+        if (recipients > dailyRoom || recipients > secondRoom
+                || olderJobHasPriority(tx, job, claim, group, largestEligibleJob, now)) {
+            deferForQuota(tx, job, group, recipients, now);
+            return false;
+        }
+
+        insertCharge(tx, attemptId, job.requestId, group, job.workload, recipients, now);
+        recordAdmission(tx, job, attemptId);
+        return true;
+    }
+
+    private Claim lockClaim(Connection tx, PolarMeridianDispatcher.Job job) throws SQLException {
+        try (PreparedStatement query = statement(tx,
+                "SELECT created_at, expires_at FROM pm_jobs WHERE id=? AND workload=? AND owner=? AND claim_token=? " +
+                        "AND state='CLAIMED' AND quota_attempt IS NULL FOR UPDATE")) {
+            query.setString(1, job.requestId);
+            query.setString(2, job.workload.name());
+            query.setString(3, owner);
+            query.setString(4, job.claimToken);
+            try (ResultSet row = query.executeQuery()) {
+                if (!row.next()) {
+                    throw new IllegalStateException("Only the current owner of an uncharged claim may request allowance");
+                }
+                return new Claim(row.getTimestamp(1), row.getTimestamp(2).toInstant());
+            }
+        }
+    }
+
+    // Leave room for an older statement even if only one place is free this second.
+    // The rolling daily budget can keep the statement waiting longer. In that case the invoice may pass.
+    private boolean olderJobHasPriority(Connection tx, PolarMeridianDispatcher.Job job, Claim claim,
+            String group, long largestEligibleJob, Instant now) throws SQLException {
+        try (PreparedStatement query = statement(tx,
+                "SELECT 1 FROM pm_jobs WHERE waiting_group=? AND workload=? AND waiting_recipients<=? " +
+                        "AND (created_at, id) < (?, ?) AND expires_at>? " +
+                        "AND (state='READY' OR (state='CLAIMED' AND priority_until>?)) LIMIT 1")) {
+            query.setString(1, group);
+            query.setString(2, job.workload.name());
+            query.setLong(3, largestEligibleJob);
+            query.setTimestamp(4, claim.createdAt);
+            query.setString(5, job.requestId);
+            query.setTimestamp(6, Timestamp.from(now));
+            query.setTimestamp(7, Timestamp.from(now));
+            try (ResultSet row = query.executeQuery()) {
+                return row.next();
+            }
+        }
+    }
+
+    private void expireUnsentClaim(Connection tx, PolarMeridianDispatcher.Job job) throws SQLException {
+        try (PreparedStatement update = statement(tx,
+                "UPDATE pm_jobs SET state='EXPIRED', waiting_group=NULL, waiting_recipients=NULL, " +
+                        "priority_until=NULL, owner=NULL, claim_token=NULL WHERE id=?")) {
+            update.setString(1, job.requestId);
+            update.executeUpdate();
+        }
+    }
+
+    private void deferForQuota(Connection tx, PolarMeridianDispatcher.Job job, String group,
+            int recipients, Instant now) throws SQLException {
+        try (PreparedStatement update = statement(tx,
+                "UPDATE pm_jobs SET state='READY', not_before=?, waiting_group=?, waiting_recipients=?, " +
+                        "priority_until=NULL, owner=NULL, claim_token=NULL WHERE id=?")) {
+            update.setTimestamp(1, Timestamp.from(now.plusSeconds(1)));
+            update.setString(2, group);
+            update.setInt(3, recipients);
+            update.setString(4, job.requestId);
+            update.executeUpdate();
+        }
+    }
+
+    private void recordAdmission(Connection tx, PolarMeridianDispatcher.Job job, String attemptId) throws SQLException {
+        // Keep the claim for settlement. Other jobs can spend the remaining allowance immediately.
+        try (PreparedStatement update = statement(tx,
+                "UPDATE pm_jobs SET quota_attempt=?, waiting_group=NULL, waiting_recipients=NULL, " +
+                        "priority_until=NULL WHERE id=?")) {
+            update.setString(1, attemptId);
+            update.setString(2, job.requestId);
+            update.executeUpdate();
         }
     }
 
@@ -145,6 +235,16 @@ public final class JdbcDispatchLimits implements PolarMeridianDispatcher.SendLim
         return statement;
     }
 
+    private static final class Claim {
+        final Timestamp createdAt;
+        final Instant expiresAt;
+
+        Claim(Timestamp createdAt, Instant expiresAt) {
+            this.createdAt = createdAt;
+            this.expiresAt = expiresAt;
+        }
+    }
+
     private static final class Limit {
         final long perSecond;
         final long per24Hours;
@@ -152,6 +252,13 @@ public final class JdbcDispatchLimits implements PolarMeridianDispatcher.SendLim
         Limit(long perSecond, long per24Hours) {
             this.perSecond = perSecond;
             this.per24Hours = per24Hours;
+        }
+
+        void requirePossibleSize(int recipients) {
+            // A zero allocation pauses this workload. Recheck the size when service resumes.
+            if (perSecond > 0 && per24Hours > 0 && (recipients > perSecond || recipients > per24Hours)) {
+                throw new IllegalArgumentException("Message has more recipients than this workload can admit at once");
+            }
         }
     }
 

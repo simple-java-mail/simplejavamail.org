@@ -9,19 +9,22 @@ import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.api.mailer.MailRehearsal;
-import org.simplejavamail.api.mailer.MailSend;
 import org.simplejavamail.api.mailer.MailSendResultObserver;
 import org.simplejavamail.api.mailer.MailSendOutcome;
 import org.simplejavamail.api.mailer.MailSendRejectedException;
+import org.simplejavamail.api.mailer.MailSubmission;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.Mailer;
+import org.simplejavamail.api.mailer.SendReservation;
+import org.simplejavamail.api.mailer.SendReservationBuilder;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.api.mailer.config.Pkcs12Config;
 import org.simplejavamail.converter.EmailConverter;
 import org.simplejavamail.mailer.internal.MailRehearsalImpl;
 import org.simplejavamail.mailer.internal.MailSendOutcomeImpl;
 import org.simplejavamail.mailer.internal.MailSubmissionReceiptImpl;
+import org.simplejavamail.mailer.internal.MailSubmissionImpl;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Proxy;
@@ -38,10 +41,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -115,7 +118,7 @@ public final class PolarMeridianDispatcherTest {
                 && "leonie@partner.com".equals(confirmation.getRecipients().get(0).getAddress())
                 && orderConfirmation.countedRecipients == 1,
                 "The order's customer becomes the envelope recipient counted for quota");
-        check("bounces@polarmeridian.com".equals(orderConfirmation.evidence.envelopeSender),
+        check("bounces@polarmeridian.com".equals(orderConfirmation.evidence.envelope.getSender()),
                 "The concrete confirmation includes the explicit SMTP envelope sender");
         check(Arrays.equals(orderConfirmation.evidence.getEmlBytes().orElseThrow(), orderConfirmation.submittedBytes),
                 "The order-confirmation retention rule preserves the submitted bytes");
@@ -133,12 +136,50 @@ public final class PolarMeridianDispatcherTest {
         check(limited.sent == 0 && limited.archived == 0 && limited.deferred == 1
                 && NOW.plusSeconds(1).equals(limited.notBefore), "An exhausted share defers without SMTP");
 
+        Fixture bulkFull = new Fixture();
+        bulkFull.workload = PolarMeridianDispatcher.Workload.BULK;
+        bulkFull.noRoom = true;
+        bulkFull.dispatch();
+        check(bulkFull.composed == 1 && bulkFull.rehearsals == 0 && bulkFull.acquired == 0 && bulkFull.archived == 0
+                && bulkFull.sent == 0 && bulkFull.deferred == 1, "Full bulk route defers before protection, charging or archiving");
+
+        Fixture bulkDenied = new Fixture();
+        bulkDenied.workload = PolarMeridianDispatcher.Workload.BULK;
+        bulkDenied.allowed = false;
+        bulkDenied.dispatch();
+        check(bulkDenied.released == 1 && bulkDenied.deferred == 1 && bulkDenied.sent == 0,
+                "A denied shared quota returns the local place");
+
+        Fixture bulkReady = new Fixture();
+        bulkReady.workload = PolarMeridianDispatcher.Workload.BULK;
+        bulkReady.dispatch();
+        check(bulkReady.reservedSends == 1 && bulkReady.sent == 1 && bulkReady.submitted == 1 && bulkReady.released == 1,
+                "A bulk send must consume its place once and close it");
+
         Fixture queueFull = new Fixture();
-        queueFull.sendFailure = new CompletionException(new MailSendRejectedException(QUEUE_FULL));
+        queueFull.admissionRejected = true;
+        queueFull.sendFailure = new MailSendRejectedException(QUEUE_FULL);
         queueFull.dispatch();
         check(queueFull.refunded == 1 && queueFull.deferred == 1 && queueFull.held == 0
                 && NOW.plusSeconds(5).equals(queueFull.notBefore), "QUEUE_FULL refunds and defers");
         check(queueFull.reports.isEmpty(), "A handled queue rejection is not a persistence failure");
+
+        Fixture nestedRejection = new Fixture();
+        nestedRejection.noReceipt = true;
+        nestedRejection.sendFailure = new MailSendRejectedException(QUEUE_FULL);
+        nestedRejection.dispatch();
+        check(nestedRejection.held == 1 && nestedRejection.refunded == 0 && nestedRejection.deferred == 0,
+                "A rejection thrown inside the send cannot prove the original submission was refused admission");
+
+        for (Boolean choice : Arrays.asList(null, Boolean.TRUE, Boolean.FALSE)) {
+            Fixture recipientPolicy = new Fixture();
+            recipientPolicy.sendingToAcceptedRecipients = choice;
+            recipientPolicy.dispatch();
+            check(java.util.Objects.equals(choice, recipientPolicy.sentEmail.getSendingToAcceptedRecipients()),
+                    "Exact submission must retain the recipient rejection choice " + choice);
+            check(java.util.Objects.equals(choice, recipientPolicy.evidence.envelope.getSmtpDeliveryOptions().getSendingToAcceptedRecipients()),
+                    "The archive must record the recipient rejection choice " + choice);
+        }
 
         Fixture successful = new Fixture();
         successful.dispatch();
@@ -161,6 +202,12 @@ public final class PolarMeridianDispatcherTest {
         check(successful.outcomes.size() == 1 && successful.outcomes.get(successful.archiveAttempt) == archivedOutcome,
                 "The observer updates the inserted attempt through the same archive adapter without duplicating it");
         check(successful.countedRecipients == 2, "Accounting includes both recipients");
+        Email restored = successful.mail.emailBuilder().startingFromExactEml(successful.evidence.getEmlBytes().orElseThrow())
+                .withDeliveryEnvelope(successful.evidence.envelope).buildEmail();
+        check(restored.getOverrideReceivers().equals(successful.sentEmail.getOverrideReceivers())
+                        && restored.getDeliveryStatusNotification().equals(successful.sentEmail.getDeliveryStatusNotification())
+                        && restored.isTlsRequiredForOnwardDelivery(),
+                "The archive preserves each recipient's instructions and the shared delivery options");
         check(Arrays.equals(successful.evidence.getEmlBytes().orElseThrow(), successful.submittedBytes),
                 "Archived bytes are identical to the exact email handed to the send API");
         check(successful.sentEmail.getBounceToRecipient().getAddress().equals("bounces@polarmeridian.com"),
@@ -239,12 +286,33 @@ public final class PolarMeridianDispatcherTest {
             uncertain.dispatch();
             check(uncertain.held == 1 && uncertain.deferred == 0 && uncertain.refunded == 0
                     && uncertain.completed == 0, status + " is not blindly retried or refunded");
+            check(uncertain.archiveAttempt.equals(uncertain.heldAttempt) && uncertain.heldReceipt.getStatus() == status,
+                    "The hold preserves the original attempt and receipt even without a result observer");
         }
 
         Fixture noReceipt = new Fixture();
         noReceipt.noReceipt = true;
         noReceipt.dispatch();
         check(noReceipt.held == 1 && noReceipt.submitted == 0, "No receipt is not SMTP acceptance");
+
+        Fixture noTimings = new Fixture();
+        noTimings.dispatch();
+        check(noTimings.sent == 1 && noTimings.submitted == 1 && noTimings.held == 0,
+                "An accepted attempt without optional timings needs one settlement");
+
+        Fixture failedId = new Fixture();
+        failedId.failureBeforeAttempt = new IllegalStateException("ID generator failed");
+        failedId.dispatch();
+        check(failedId.heldReason == failedId.failureBeforeAttempt && failedId.submitted == 0 && failedId.deferred == 0,
+                "Hold the claim even when the observation ID could not be generated");
+
+        Fixture failedCleanup = new Fixture();
+        failedCleanup.sendFailure = new IllegalStateException("Cleanup after acceptance failed");
+        failedCleanup.dispatch();
+        check(failedCleanup.heldReason == failedCleanup.sendFailure && failedCleanup.completed == 0
+                        && failedCleanup.deferred == 0 && failedCleanup.refunded == 0,
+                "Cleanup failure after acceptance holds the claim and keeps its charge");
+        check(failedCleanup.heldReceipt.getStatus() == ACCEPTED, "Cleanup failure does not erase acceptance");
 
         Fixture failedArchive = new Fixture();
         failedArchive.archiveFailure = true;
@@ -255,14 +323,47 @@ public final class PolarMeridianDispatcherTest {
         Fixture rejectedCallback = new Fixture();
         rejectedCallback.completions = task -> { throw new RejectedExecutionException("full"); };
         rejectedCallback.dispatch();
-        check(rejectedCallback.sent == 1 && rejectedCallback.reports.size() == 1
-                && rejectedCallback.deferred == 0, "Rejected result callbacks are reported, not retried");
+        check(rejectedCallback.sent == 1 && rejectedCallback.reports.isEmpty()
+                        && rejectedCallback.held == 0 && rejectedCallback.deferred == 0 && rejectedCallback.refunded == 0
+                        && rejectedCallback.submitted == 0 && rejectedCallback.completed == 0 && rejectedCallback.acquired == 1,
+                "Rejection must leave the charge and claim intact without any inline database calls");
+
+        Fixture delayed = new Fixture();
+        List<Runnable> writes = new ArrayList<>();
+        delayed.completions = writes::add;
+        delayed.failureBeforeAttempt = new IllegalStateException("ID generator failed");
+        delayed.dispatch();
+        check(writes.size() == 1 && delayed.held == 0 && delayed.reports.isEmpty(),
+                "Storage owns exceptional outcomes too");
+        writes.remove(0).run();
+        check(delayed.heldReason == delayed.failureBeforeAttempt && delayed.reports.equals(List.of(delayed.failureBeforeAttempt)),
+                "The storage task holds the unfinished claim with the original error");
+
+        Fixture rejectedWrite = new Fixture();
+        rejectedWrite.writeFailure = new RejectedExecutionException("database rejected the update");
+        rejectedWrite.dispatch();
+        check(rejectedWrite.held == 1 && rejectedWrite.heldReason == rejectedWrite.writeFailure,
+                "A rejection inside an accepted task is a write failure, not a rejected handoff");
+        check(rejectedWrite.heldReceipt.getStatus() == ACCEPTED, "The guarded hold still has the receipt after a failed write");
+
+        Fixture lostAcknowledgement = new Fixture();
+        lostAcknowledgement.loseCommitAcknowledgement = true;
+        lostAcknowledgement.dispatch();
+        check(lostAcknowledgement.submitted == 1 && lostAcknowledgement.held == 0
+                        && lostAcknowledgement.reports.size() == 1 && lostAcknowledgement.deferred == 0,
+                "A late hold cannot replace an already committed submission");
 
         Fixture failedUpdate = new Fixture();
         failedUpdate.updateFailure = true;
         failedUpdate.dispatch();
-        check(failedUpdate.reports.size() == 1 && failedUpdate.deferred == 0,
+        check(failedUpdate.reports.size() == 1 && failedUpdate.held == 1 && failedUpdate.deferred == 0,
                 "A queue write failure cannot turn acceptance into a retry");
+
+        Fixture failedDatabase = new Fixture();
+        failedDatabase.databaseUnavailable = true;
+        failedDatabase.dispatch();
+        check(failedDatabase.reports.size() == 1 && failedDatabase.sent == 0,
+                "A failed incident recorder must not stop scheduled polls when the database goes down");
     }
 
     private static void quotaTests(Path schema) throws Exception {
@@ -274,33 +375,43 @@ public final class PolarMeridianDispatcherTest {
             for (String statement : source.split(";")) {
                 if (!statement.isBlank()) sql.execute(statement);
             }
-            sql.execute("UPDATE mail_dispatch_limit SET per_second = 3, per_24_hours = 5 " +
-                    "WHERE workload = 'BULK'");
+            sql.execute("UPDATE mail_dispatch_limit SET per_second = 3, per_24_hours = 5 WHERE workload = 'BULK'");
         }
-        JdbcDispatchLimits first = new JdbcDispatchLimits(database);
-        JdbcDispatchLimits second = new JdbcDispatchLimits(database);
-        String sendingQuotaGroup = "eu-application-mail";
+        JdbcDispatchLimits first = new JdbcDispatchLimits(database, "one");
+        JdbcDispatchLimits second = new JdbcDispatchLimits(database, "two");
+        String group = "eu-application-mail";
         PolarMeridianDispatcher.Workload bulk = PolarMeridianDispatcher.Workload.BULK;
         PolarMeridianDispatcher.Workload urgent = PolarMeridianDispatcher.Workload.URGENT;
-        check(first.tryAcquire("a", "order-a", sendingQuotaGroup, bulk, 2), "First multi-recipient charge fits");
-        check(!second.tryAcquire("b", "order-b", sendingQuotaGroup, bulk, 2), "Another instance sees the same rate use");
-        check(second.tryAcquire("u", "login", sendingQuotaGroup, urgent, 1), "A full bulk share does not block urgent");
+        var order = claim(database, "one", "order-a", bulk);
+        check(first.tryAcquireOrDefer("a", order, group, 2), "First multi-recipient charge fits");
+        var earlier = claim(database, "two", "order-b", bulk);
+        check(!second.tryAcquireOrDefer("b", earlier, group, 2), "Another instance sees the same rate use");
+        check(second.tryAcquireOrDefer("u", claim(database, "two", "login", urgent), group, 1),
+                "A full bulk share does not block urgent");
         first.complete("a");
         databaseNow = databaseNow.plusSeconds(2);
-        check(second.tryAcquire("c", "order-c", sendingQuotaGroup, bulk, 3), "Rate replenishes while daily use remains");
+        check(!second.tryAcquireOrDefer("later", claim(database, "two", "order-c", bulk), group, 1),
+                "A smaller invoice cannot take the next place after the rate window resets");
+        check(first.tryAcquireOrDefer("retry-b", claim(database, "one", "order-b", bulk), group, 2),
+                "The earlier job keeps its turn across dispatcher instances");
+        check(second.tryAcquireOrDefer("c", claim(database, "two", "order-c", bulk), group, 1),
+                "Other jobs can spend the remaining share immediately after the charge");
         databaseNow = databaseNow.plusSeconds(2);
-        check(!first.tryAcquire("d", "order-d", sendingQuotaGroup, bulk, 1), "Daily ceiling still blocks after rate clears");
+        check(!first.tryAcquireOrDefer("d", claim(database, "one", "order-d", bulk), group, 1),
+                "Daily ceiling still blocks after rate clears");
         first.releaseUnsent("c");
-        check(first.tryAcquire("e", "order-e", sendingQuotaGroup, bulk, 3), "Known-unsent work can release its charge");
+        check(first.tryAcquireOrDefer("e", claim(database, "one", "order-d", bulk), group, 1),
+                "Known-unsent work can release its charge");
 
         databaseNow = databaseNow.plusHours(25);
-        check(!second.tryAcquire("f", "order-f", sendingQuotaGroup, bulk, 3),
+        check(!second.tryAcquireOrDefer("f", claim(database, "two", "order-f", bulk), group, 3),
                 "Unfinished charges do not disappear when their admission is old");
         first.complete("e");
-        check(!second.tryAcquire("g", "order-g", sendingQuotaGroup, bulk, 3),
+        first.complete("retry-b");
+        check(!second.tryAcquireOrDefer("g", claim(database, "two", "order-f", bulk), group, 3),
                 "Completion retains the charge for a new 24-hour period");
         databaseNow = databaseNow.plusHours(24).plusSeconds(1);
-        check(second.tryAcquire("h", "order-h", sendingQuotaGroup, bulk, 3),
+        check(second.tryAcquireOrDefer("h", claim(database, "two", "order-f", bulk), group, 3),
                 "Completed charges eventually leave the rolling window");
 
         try (Connection connection = database.getConnection(); Statement sql = connection.createStatement()) {
@@ -316,8 +427,9 @@ public final class PolarMeridianDispatcherTest {
                 final int attempt = i;
                 attempts.add(racers.submit(() -> {
                     start.await();
-                    JdbcDispatchLimits independent = new JdbcDispatchLimits(database);
-                    return independent.tryAcquire("race-" + attempt, "job-" + attempt, sendingQuotaGroup, bulk, 1);
+                    JdbcDispatchLimits independent = new JdbcDispatchLimits(database, "worker-" + attempt);
+                    return independent.tryAcquireOrDefer("race-" + attempt,
+                            claim(database, "worker-" + attempt, "job-" + attempt, bulk), group, 1);
                 }));
             }
             start.countDown();
@@ -335,7 +447,7 @@ public final class PolarMeridianDispatcherTest {
 
         boolean unknownGroup = false;
         try {
-            first.tryAcquire("bad-group", "job", "unapproved", bulk, 1);
+            first.tryAcquireOrDefer("bad-group", claim(database, "one", "unknown", bulk), "unapproved", 1);
         } catch (Exception expected) {
             unknownGroup = true;
         }
@@ -343,11 +455,40 @@ public final class PolarMeridianDispatcherTest {
 
         boolean oversizedMessage = false;
         try {
-            first.tryAcquire("too-many", "job", sendingQuotaGroup, bulk, 6);
+            first.tryAcquireOrDefer("too-many", claim(database, "one", "oversized", bulk), group, 6);
         } catch (IllegalArgumentException expected) {
             oversizedMessage = true;
         }
         check(oversizedMessage, "A message that can never fit must not be deferred forever");
+    }
+
+    private static PolarMeridianDispatcher.Job claim(JdbcDataSource database, String owner, String requestId,
+            PolarMeridianDispatcher.Workload workload) throws Exception {
+        String token = UUID.randomUUID().toString();
+        try (Connection tx = database.getConnection()) {
+            try (var claim = tx.prepareStatement("UPDATE pm_jobs SET owner=?, claim_token=?, state='CLAIMED', priority_until=? " +
+                    "WHERE id=? AND state='READY'")) {
+                claim.setString(1, owner);
+                claim.setString(2, token);
+                claim.setObject(3, databaseNow.plusSeconds(30));
+                claim.setString(4, requestId);
+                if (claim.executeUpdate() == 1) {
+                    return new PolarMeridianDispatcher.Job(requestId, token, workload);
+                }
+            }
+            try (var insert = tx.prepareStatement("INSERT INTO pm_jobs(id, workload, scenario, state, claim_token, owner, " +
+                    "created_at, expires_at, not_before) VALUES (?, ?, 'happy', 'CLAIMED', ?, ?, ?, ?, ?)")) {
+                insert.setString(1, requestId);
+                insert.setString(2, workload.name());
+                insert.setString(3, token);
+                insert.setString(4, owner);
+                insert.setObject(5, databaseNow);
+                insert.setObject(6, databaseNow.plusDays(4));
+                insert.setObject(7, databaseNow);
+                insert.executeUpdate();
+            }
+        }
+        return new PolarMeridianDispatcher.Job(requestId, token, workload);
     }
 
     private static void check(boolean condition, String message) {
@@ -364,12 +505,21 @@ public final class PolarMeridianDispatcherTest {
         final SimpleJavaMail mail = SimpleJavaMail.withConfig(ConfigLoader.builder().load());
         final List<Throwable> reports = new ArrayList<>();
         boolean permissionFailure, compositionFailure, finalCheckFailure, archiveFailure, updateFailure, noReceipt;
+        boolean databaseUnavailable, loseCommitAcknowledgement;
+        boolean admissionRejected;
+        boolean noRoom;
+        int rehearsals, released, reservedSends;
+        RuntimeException writeFailure;
         boolean allowed = true;
         boolean retainContent = true, overrideRecipients, missingSender, nonCanonical, smime, orderConfirmation;
+        Boolean sendingToAcceptedRecipients;
         String unsafeHeader;
         PolarMeridianDispatcher.Workload workload = PolarMeridianDispatcher.Workload.ROUTINE;
         Throwable sendFailure;
+        Throwable failureBeforeAttempt;
         Throwable heldReason;
+        String heldAttempt;
+        MailSubmissionReceipt heldReceipt;
         MailSubmissionStatus status = ACCEPTED;
         Executor completions = Runnable::run;
         int composed, acquired, refunded, completed, archived, sent, held, deferred, submitted, countedRecipients;
@@ -397,23 +547,21 @@ public final class PolarMeridianDispatcherTest {
                     "leonie-order", "unique-claim-token", workload);
             Mailer.Async async = (Mailer.Async) Proxy.newProxyInstance(Mailer.class.getClassLoader(),
                     new Class<?>[]{Mailer.Async.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("sendReservation")) {
+                            return reservations((Mailer.Async) proxy);
+                        }
                         if (!method.getName().equals("sendMail")) throw new UnsupportedOperationException();
                         check(archived == 1, "Archive must precede the send call");
                         sent++;
                         sentEmail = (Email) args[0];
                         submittedBytes = renderingMailer.rehearse(sentEmail).getEmlBytes();
-                        CompletableFuture<MailSubmissionReceipt> result = new CompletableFuture<>();
-                        if (sendFailure != null) result.completeExceptionally(sendFailure);
-                        else result.complete(noReceipt ? null : MailSubmissionReceiptImpl.builder()
-                                .emailId(sentEmail.getId()).submittedAt(NOW).status(status).recipientResults(Collections.emptyList())
-                                .retryDisposition(status == ACCEPTED ? org.simplejavamail.api.mailer.MailRetryDisposition.DO_NOT_RETRY
-                                        : org.simplejavamail.api.mailer.MailRetryDisposition.CALLER_POLICY_REQUIRED).build());
-                        return new MailSend<>(result, () -> {});
+                        return submission();
                     });
             Mailer mailer = (Mailer) Proxy.newProxyInstance(Mailer.class.getClassLoader(),
                     new Class<?>[]{Mailer.class}, (proxy, method, args) -> {
                         if (method.getName().equals("async")) return async;
                         if (method.getName().equals("rehearse")) {
+                            rehearsals++;
                             MailRehearsal snapshot = renderingMailer.rehearse((Email) args[0]);
                             if (!nonCanonical) return snapshot;
                             byte[] truncated = Arrays.copyOf(snapshot.getEmlBytes(), snapshot.getEmlBytes().length - 1);
@@ -425,15 +573,26 @@ public final class PolarMeridianDispatcherTest {
                     });
             PolarMeridianDispatcher.MailOutbox outbox = new PolarMeridianDispatcher.MailOutbox() {
                 public Optional<PolarMeridianDispatcher.Job> claimNextDue(
-                        PolarMeridianDispatcher.Workload workload, Instant now) { return Optional.of(job); }
+                        PolarMeridianDispatcher.Workload workload, Instant now) {
+                    if (databaseUnavailable) throw new IllegalStateException("Cannot claim a job");
+                    return Optional.of(job);
+                }
                 public void defer(PolarMeridianDispatcher.Job claimed, Instant when) {
                     deferred++; notBefore = when;
                 }
                 public void markSubmitted(PolarMeridianDispatcher.Job claimed, MailSubmissionReceipt receipt) {
                     if (updateFailure) throw new IllegalStateException("database write failed");
+                    if (writeFailure != null) throw writeFailure;
                     submitted++;
+                    if (loseCommitAcknowledgement) throw new IllegalStateException("lost acknowledgement");
                 }
-                public void holdForReview(PolarMeridianDispatcher.Job claimed, Throwable reason) { held++; heldReason = reason; }
+                public void holdForReview(PolarMeridianDispatcher.Job claimed, String attempt, MailSubmissionReceipt receipt, Throwable reason) {
+                    if (submitted != 0) throw new IllegalStateException("Claim already settled");
+                    held++;
+                    heldAttempt = attempt;
+                    heldReceipt = receipt;
+                    heldReason = reason;
+                }
             };
             OrderConfirmationComposer orderConfirmationComposer = new OrderConfirmationComposer(mail);
             OrderConfirmationStore orderConfirmations = requestId -> {
@@ -465,6 +624,10 @@ public final class PolarMeridianDispatcherTest {
                                     .withTlsRequiredForOnwardDelivery()
                                     .withDeliveryStatusNotification(DeliveryStatusNotification.ReturnOption.HEADERS_ONLY, FAILURE)
                                     .fixingEnvelopeId("test-envelope-id").build());
+                    if (sendingToAcceptedRecipients != null) {
+                        builder.withSmtpDeliveryOptions(builder.getSmtpDeliveryOptions().toBuilder()
+                                .withSendingToAcceptedRecipients(sendingToAcceptedRecipients).build());
+                    }
                     if (!missingSender) builder.withBounceTo("bounces@polarmeridian.com");
                     if (smime) builder
                             .signWithSmime(SmimeSigningConfig.builder()
@@ -491,21 +654,74 @@ public final class PolarMeridianDispatcherTest {
                 }
             };
             PolarMeridianDispatcher.SendLimits limits = new PolarMeridianDispatcher.SendLimits() {
-                public boolean tryAcquire(String id, String request, String sendingQuotaGroup,
-                        PolarMeridianDispatcher.Workload workload, int recipientCount) {
-                    acquired++; quotaAttempt = id; countedRecipients = recipientCount; return allowed;
+                public boolean tryAcquireOrDefer(String id, PolarMeridianDispatcher.Job current, String group, int recipientCount) {
+                    check(current == job, "Quota checks must use the current claim");
+                    acquired++;
+                    quotaAttempt = id;
+                    countedRecipients = recipientCount;
+                    if (!allowed) {
+                        deferred++;
+                        notBefore = NOW.plusSeconds(1);
+                    }
+                    return allowed;
                 }
                 public void complete(String id) { completed++; }
                 public void releaseUnsent(String id) { refunded++; }
             };
             PolarMeridianDispatcher dispatcher = new PolarMeridianDispatcher(mail, outbox, preparation,
-                    limits, archive, completions, reports::add, Clock.fixed(NOW, ZoneOffset.UTC));
+                    limits, archive, completions, failure -> {
+                        reports.add(failure);
+                        if (databaseUnavailable) throw new IllegalStateException("Cannot write an incident");
+                    }, Clock.fixed(NOW, ZoneOffset.UTC));
             try {
                 dispatcher.dispatchPending(job.workload);
             } finally {
                 dispatcher.stopAndAwait();
                 renderingMailer.close();
             }
+        }
+
+        private SendReservationBuilder reservations(Mailer.Async async) {
+            return (SendReservationBuilder) Proxy.newProxyInstance(Mailer.class.getClassLoader(),
+                    new Class<?>[]{SendReservationBuilder.class}, (proxy, method, args) -> {
+                        check(method.getName().equals("reserveIfAvailable") && composed == 1 && rehearsals == 0,
+                                "Reserve once the route is known, before the full rehearsal");
+                        if (noRoom) return Optional.empty();
+                        return Optional.of(new SendReservation() {
+                            public org.simplejavamail.api.mailer.MailSubmission sendMail(Email email) {
+                                reservedSends++;
+                                return async.sendMail(email);
+                            }
+                            public void close() {
+                                released++;
+                            }
+                        });
+                    });
+        }
+
+        private MailSubmission submission() {
+            MailSubmissionImpl.Snapshot snapshot = new MailSubmissionImpl.Snapshot();
+            if (failureBeforeAttempt != null) {
+                return new MailSubmissionImpl(CompletableFuture.failedFuture(failureBeforeAttempt), () -> { }, snapshot);
+            }
+            boolean hasReceipt = !noReceipt && !admissionRejected;
+            MailSubmissionReceipt receipt = hasReceipt ? MailSubmissionReceiptImpl.builder()
+                    .emailId(sentEmail.getId()).submittedAt(NOW).status(status).recipientResults(Collections.emptyList())
+                    .retryDisposition(status == ACCEPTED ? org.simplejavamail.api.mailer.MailRetryDisposition.DO_NOT_RETRY
+                            : org.simplejavamail.api.mailer.MailRetryDisposition.CALLER_POLICY_REQUIRED).build() : null;
+            Throwable failure = sendFailure;
+            if (failure == null && (noReceipt || status == PARTIALLY_ACCEPTED)) {
+                failure = new IllegalStateException("Attempt failed");
+            }
+            MailSendOutcome outcome = MailSendOutcomeImpl.builder().requestedAt(NOW).completedAt(NOW)
+                    .readyAt(NOW).startedAt(admissionRejected ? null : NOW)
+                    .admissionRejectionReason(admissionRejected ? QUEUE_FULL : null)
+                    .initialMessageId(sentEmail.getId()).submissionReceipt(receipt)
+                    .successful(failure == null).failure(failure).build();
+            snapshot.record(outcome);
+            CompletableFuture<MailSubmissionReceipt> result = failure == null
+                    ? CompletableFuture.completedFuture(receipt) : CompletableFuture.failedFuture(failure);
+            return new MailSubmissionImpl(result, () -> { }, snapshot);
         }
     }
 }

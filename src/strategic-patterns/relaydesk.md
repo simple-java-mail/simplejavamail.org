@@ -18,7 +18,17 @@ mermaid: true
 
 ## Start here
 
-Download and extract the [complete Simple Java Mail sources](https://github.com/bbottema/simple-java-mail/archive/refs/heads/codex/10.0.0.zip), or use your existing [matching source checkout](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0). Open a terminal in the directory containing `pom.xml` and `tools/`.
+This Docker build needs both the Java library and the case-study helpers. Choose one way to get them.
+
+- **Download two ZIPs.** Extract the [complete Simple Java Mail sources](https://github.com/bbottema/simple-java-mail/archive/refs/heads/codex/10.0.0.zip). Open the directory containing `pom.xml` and `tools/`. Extract the [examples ZIP](/assets/guides/integration-patterns/strategic-patterns.zip) into that same directory, merging the folders. It supplies the helpers under `simplejavamail.org/` that GitHub leaves out of its archive.
+- **Use Git.** Clone with the website submodule and enter the checkout.
+
+```text code-small
+git clone --recurse-submodules --branch codex/10.0.0 https://github.com/bbottema/simple-java-mail.git
+cd simple-java-mail
+```
+
+Already have the [matching checkout](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0)? From its root, run `git submodule update --init --recursive` to fetch the matching website sources.
 
 You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.24.4 or newer. Set aside several GB of disk space and at least 4 GB of Docker memory, with more room for brokers and workflow engines. Docker runs the JDK, Maven and the services for each demo. The local examples use synthetic data and run without a real mail account.
 
@@ -41,7 +51,19 @@ Expect ordinary jobs to reach `SUBMITTED`, with partial or uncertain attempts he
 
 ## Follow one job
 
-Begin at [`RelayDeskApplication.enqueue`](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/relaydesk/src/main/java/RelayDeskApplication.java), then follow `dispatchNext`, `submit` and `recordOutcome` in the same file. Next, read `TenantRoute.replace` to see how it pauses one customer while replacing their Mailer. The application uses the [original article helpers](/assets/journal/articles/relaydesk/examples/RelayDeskMailExamples.java) unchanged, adding a database and separate routes for each customer.
+Begin at [`RelayDeskApplication.enqueue`](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/relaydesk/src/main/java/RelayDeskApplication.java). After the insert commits, `route.wakeUp()` tells the current registration a reply is waiting. If the connection broke during the commit, repeat the same job ID. RelayDesk checks that the job belongs to this customer and wakes it only if it’s still `READY`.
+
+After an outage, check unfinished sends against the relay first. Once the outbox is available again, ask the route to look for eligible replies. This leaves `SENDING` and held replies alone.
+
+```text
+docker compose -f tools/integration-patterns/relaydesk/compose.yaml exec app curl --silent -X POST -H "X-Demo-Tenant-Token: tenant-a-local" http://localhost:8080/wake
+```
+
+Look at the callback in `TenantRoute.activate`. When the Mailer calls `dispatchNext`, it has already saved a place for one email and checked that the customer’s pool has room. Follow the grant into the [article’s Java helper](/assets/journal/articles/relaydesk/examples/RelayDeskMailExamples.java). Only then does `claimNextReadyJob` take a row from PostgreSQL. The helper prepares the reply and calls `grant.sendMail(...)`.
+
+Follow `send.getOutcome()` back to `recordOutcome` on the storage executor. It updates only the matching tenant, job and attempt while the row is still marked `SENDING`. The check `outcome.isSuccessfulAndFullyAccepted()` moves it to `SUBMITTED` only after a clean send with full SMTP acceptance. If a write fails, the application checks that the same attempt is still unfinished before placing it on hold. The separate observer can miss a timing sample without losing the ticket update.
+
+If the Mailer cannot generate an observation ID, the helper holds the claim with the startup error. Once the attempt has an ID, a missing timing or history leaves the receipt and failure available through the same outcome.
 
 Look at A's jobs after the scenario. A bad replacement password should pause A while B keeps sending; a valid password lets A resume. These tokens are just for the demo, so you'll need real authentication in your own service.
 
@@ -66,26 +88,39 @@ flowchart LR
 
 Each customer's approved host, credentials and sender defaults come from a registry, so a request can't choose arbitrary SMTP settings. The demo uses a separate token per customer to keep requests on their own route and prevent access to another customer's jobs.
 
-Before the article helper sends a message, the application records the attempt in PostgreSQL. A result observer then saves the outcome. To check that customers can make progress independently, the scenario stalls customer A at its server while customer B completes a send.
+The scenario stalls customer A at its only SMTP connection, then queues another reply for A. There’s still room in the Mailer’s waiting queue. With [`onAdmissionGrantedWhenPoolHasRoom`](/sending-and-execution.html#section-pool-grant), the second job stays `READY` in PostgreSQL with an empty Message-ID while B completes a send. Releasing A’s connection lets the next job proceed, even if nobody queues another reply.
 
 You can use the public development tokens to inspect the demo. For a real service, you'll need authentication and authorization, a way to approve destinations, and restrictions on DNS resolution and outgoing connections.
 
-## Fair turns and route replacement
+## Independent workers and route replacement
 
 Each customer gets separate workers and local sending limits, so one can't use up another's workers. If you also need to enforce a provider quota across several application instances, you'll need a shared limit.
 
-1. **Pause that customer’s route.** Let its in-flight sends finish.
-2. **Replace the Mailer.** Close the old Mailer, then build and check the replacement.
-3. **Resume on success.** If the check fails, keep that customer paused while the others continue.
+1. **Pause that customer’s route.** In `TenantRoute.replace`, the application saves the pause in PostgreSQL. Each claim locks that same route row and checks its revision and pause. Even a callback that started earlier leaves the reply alone if the pause won. Then `registration.closeAsync()` stops new callbacks and lets an already claimed reply finish its handoff.
+2. **Replace the Mailer.** Close the old Mailer to drain accepted sends, then build and check the replacement.
+3. **Resume on success.** The new callback captures the approved revision. The application uses `registerPaused()`, publishes the registration and calls `resume()` to check for jobs saved during the change. If the probe fails, that customer stays paused while the others continue.
+
+What happens if the application restarts? The database remembers the pause and revision. A route with a changed password waits for approval again because the demo never saves the password. [Try the restart scenario](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/relaydesk/README.md#restart-after-changing-a-password).
 
 This demo replaces credentials for a fixed set of customers. If your service continually adds and removes customers, you'll also need to limit registry size and retire routes that are no longer used.
 
 ## Inspect the evidence
 
-Look for `failedReplacementPausedOnlyItsTenant` in the scenario output. After a bad password replacement, A stays paused while B’s job reaches `SUBMITTED`. A resumes after a valid replacement is checked.
+Each entry from `/routes` shows one instant in a customer’s route change. A single immutable `RouteStatus` keeps the revision, pause flag and retirement count together. The operator can read it even while an old Mailer is draining.
+
+Find the jobs ending in `_active` and `_during` in A’s records. The scenario starts a password change while the first reply is waiting for permission to upload. That reply finishes under the old revision. The second arrives during the pause and gets its Message-ID under the new revision. Both should have exactly one copy on A’s relay.
+
+The scenario then tries a bad password. A stays paused while B’s job reaches `SUBMITTED`. A resumes after the replacement credentials pass the check.
 
 ```json
-{"failedReplacementPausedOnlyItsTenant":true,"partialAndUnknownHeld":true}
+{
+  "independentTenantProgress": true,
+  "waitingReplyStayedInDatabase": true,
+  "oldRouteRetired": true,
+  "inFlightReplyDrained": true,
+  "failedReplacementPausedOnlyItsTenant": true,
+  "partialAndUnknownHeld": true
+}
 ```
 
 - **Isolation.** Each customer can send while the other is stalled. Cross-customer access to jobs and reports is rejected. The scenario also checks duplicate input.

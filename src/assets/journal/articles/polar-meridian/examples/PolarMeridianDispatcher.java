@@ -1,46 +1,34 @@
-import org.simplejavamail.api.email.config.SmtpDeliveryOptions;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
-import org.simplejavamail.api.email.ExactEmailBuilder;
-import org.simplejavamail.api.email.Recipient;
-import org.simplejavamail.api.email.config.DeliveryStatusNotification;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.mailer.MailRehearsal;
-import org.simplejavamail.api.mailer.MailSend;
+import org.simplejavamail.api.mailer.MailSubmission;
 import org.simplejavamail.api.mailer.MailSendOutcome;
-import org.simplejavamail.api.mailer.MailSendRejectedException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.Mailer;
-import jakarta.mail.Message.RecipientType;
-import jakarta.mail.internet.InternetHeaders;
 
-import java.io.ByteArrayInputStream;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static java.util.UUID.randomUUID;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.simplejavamail.api.mailer.AsyncQueueRejectionReason.QUEUE_FULL;
-import static org.simplejavamail.api.mailer.MailSubmissionStatus.ACCEPTED;
 
 /**
- * The assembled dispatcher from the Polar Meridian case study, targeting the
- * Simple Java Mail 10.0.0 API. This is application code, not part of the library.
- * See PolarMeridianMailers for locked configuration, backup wiring and timings;
- * README.md covers adapter contracts, tests and deployment limitations.
+ * The application dispatcher from the Polar Meridian case study. Follow dispatchPending
+ * for one job and PolarMeridianMailers for locked settings, failover and timings.
+ * The README explains the contracts for the application's database adapters.
  */
 public final class PolarMeridianDispatcher {
     public enum Workload { URGENT, ROUTINE, BULK }
@@ -90,39 +78,47 @@ public final class PolarMeridianDispatcher {
             }
             Job job = next.get();
             try {
-                PreparedMail prepared = prepare(job);
-                if (!limits.tryAcquire(prepared.email.getId(), job.requestId,
-                        prepared.sendingQuotaGroup, job.workload, prepared.evidence.recipients.size())) {
-                    outbox.defer(job, clock.instant().plusSeconds(1));
-                    return;
+                preparation.checkPermissions(job);
+                ComposedMail composed = preparation.compose(job);
+                if (workload == Workload.BULK) {
+                    reserveBeforePreparing(job, composed);
+                } else {
+                    prepareAndSend(job, composed, composed.mailer.async()::sendMail);
                 }
-                MailSend<MailSubmissionReceipt> send =
-                        sendArchived(prepared, job.requestId);
-                send.getCompletion()
-                        .handleAsync((receipt, failure) -> {
-                            recordResult(job, prepared.email.getId(), receipt, unwrap(failure));
-                            return null;
-                        }, completionWorkers)
-                        .exceptionally(failure -> {
-                            // A rejected callback or failed database write leaves the claim
-                            // unresolved. Recovery must not blindly put it back in the queue.
-                            reportFailure.accept(unwrap(failure));
-                            return null;
-                        });
             } catch (Exception failure) {
                 // Includes revoked permissions, bad certificates and synchronous failures.
                 // Any acquired charge remains conservative until the failure is investigated.
-                outbox.holdForReview(job, failure);
+                outbox.holdForReview(job, null, null, failure);
             }
         } catch (Exception failure) {
             // An exception escaping a scheduled task would suppress its future polls.
-            reportFailure.accept(failure);
+            reportSafely(failure);
         }
     }
 
-    PreparedMail prepare(Job job) throws Exception {
-        preparation.checkPermissions(job);
-        ComposedMail composed = preparation.compose(job);
+    // The draft tells us which Mailer to ask. Defer a busy campaign before signing, charging or archiving.
+    private void reserveBeforePreparing(Job job, ComposedMail composed) throws Exception {
+        var available = composed.mailer.async().sendReservation().reserveIfAvailable();
+        if (available.isEmpty()) {
+            outbox.defer(job, clock.instant().plusSeconds(1));
+            return;
+        }
+        try (var place = available.get()) {
+            prepareAndSend(job, composed, place::sendMail);
+        }
+    }
+
+    private void prepareAndSend(Job job, ComposedMail composed, Function<Email, MailSubmission> submit) throws Exception {
+        PreparedMail prepared = prepare(job, composed);
+        int recipients = prepared.evidence.envelope.getRecipients().size();
+        if (!limits.tryAcquireOrDefer(prepared.email.getId(), job, prepared.sendingQuotaGroup, recipients)) {
+            return;
+        }
+        MailSubmission send = sendArchived(prepared, job.requestId, submit);
+        recordCompletion(job, prepared.email.getId(), send);
+    }
+
+    private PreparedMail prepare(Job job, ComposedMail composed) throws Exception {
         Mailer mailer = composed.mailer;
 
         EmailPopulatingBuilder attempt = mail.emailBuilder()
@@ -135,61 +131,82 @@ public final class PolarMeridianDispatcher {
         if (!rehearsal.isFullRehearsal() || !Objects.equals(email.getId(), rehearsal.getEmailId())) {
             throw new IllegalStateException("Preparation must preserve the attempt ID and apply protection");
         }
-        AttemptEvidence evidence = new AttemptEvidence(rehearsal, composed.retention);
-        Email submission = composed.retention == Retention.EXACT_EML
-                ? exactSubmission(evidence) : email;
-        return new PreparedMail(mailer, composed.sendingQuotaGroup, submission, evidence);
-    }
-
-    MailSend<MailSubmissionReceipt> sendArchived(
-            PreparedMail prepared, String requestId) {
-        archive.insertAttempt(prepared.email.getId(), requestId, prepared.evidence);
-        return prepared.mailer.async().sendMail(prepared.email);
-    }
-
-    Email exactSubmission(AttemptEvidence evidence) throws Exception {
-        byte[] eml = evidence.getEmlBytes().orElseThrow();
-        InternetHeaders headers = new InternetHeaders(new ByteArrayInputStream(eml));
-        for (String name : List.of("Bcc", "Resent-Bcc", "Content-Length")) {
-            if (headers.getHeader(name) != null) {
-                throw new IllegalArgumentException("Unsafe outbound EML header: " + name);
-            }
-        }
-        if (evidence.envelopeSender == null) {
+        // Polar Meridian needs to know where a bounce will go, even if a different relay takes over.
+        boolean retainContent = composed.retention == Retention.EXACT_EML;
+        if (retainContent && rehearsal.getDeliveryEnvelope().getSender() == null) {
             throw new IllegalArgumentException("Retained mail needs an explicit envelope sender (withBounceTo)");
         }
-        ExactEmailBuilder exact = mail.emailBuilder().startingFromExactEml(eml)
-                .withEnvelopeRecipients(evidence.recipients.toArray(new Recipient[0]))
-                .withEnvelopeSender(evidence.envelopeSender);
-        SmtpDeliveryOptions.Builder delivery = SmtpDeliveryOptions.builder();
-        if (evidence.dsn != null) {
-            delivery.withDeliveryStatusNotification(evidence.dsn);
-        }
-        if (evidence.requireTls) {
-            delivery.withTlsRequiredForOnwardDelivery();
-        }
-        return exact.withSmtpDeliveryOptions(delivery.build()).buildEmail();
+        Email submission = retainContent ? mail.integration().finalizeForQueue(rehearsal) : email;
+        byte[] archiveCopy = retainContent ? mail.converter().fromEmail(submission).toEmlBytes() : null;
+        AttemptEvidence evidence = new AttemptEvidence(rehearsal, archiveCopy);
+        return new PreparedMail(composed.sendingQuotaGroup, submission, evidence);
     }
 
-    void recordResult(Job job, String attemptId, MailSubmissionReceipt receipt,
-            Throwable failure) {
+    private MailSubmission sendArchived(PreparedMail prepared, String requestId, Function<Email, MailSubmission> submit) {
+        archive.insertAttempt(prepared.email.getId(), requestId, prepared.evidence);
+        return submit.apply(prepared.email);
+    }
+
+    private CompletableFuture<Void> recordCompletion(Job job, String attemptId, MailSubmission send) {
+        var recorded = send.getOutcome().<Void>handleAsync((outcome, startFailure) -> {
+            if (startFailure != null) {
+                holdUnresolvedClaim(job, attemptId, null, startFailure);
+            } else {
+                recordResult(job, attemptId, outcome);
+            }
+            return null;
+        }, completionWorkers);
+        recorded.exceptionally(failure -> {
+            // The executor can reject this task on a sending thread. Even reportFailure can write to SQL.
+            System.getLogger(PolarMeridianDispatcher.class.getName()).log(System.Logger.Level.ERROR,
+                    "Could not store the result for attempt " + attemptId + ". Reconcile the claim before sending again.");
+            return null;
+        });
+        return recorded;
+    }
+
+    private void holdUnresolvedClaim(Job job, String attemptId, MailSubmissionReceipt receipt, Throwable cause) {
         try {
-            if (failure instanceof MailSendRejectedException
-                    && ((MailSendRejectedException) failure).getReason() == QUEUE_FULL) {
+            outbox.holdForReview(job, attemptId, receipt, cause);
+        } catch (RuntimeException holdFailure) {
+            // A commit acknowledgement can be lost. Leave the existing claim and report both failures.
+            if (holdFailure != cause) {
+                cause.addSuppressed(holdFailure);
+            }
+        }
+        reportSafely(cause);
+    }
+
+    private void reportSafely(Throwable cause) {
+        try {
+            reportFailure.accept(cause);
+        } catch (RuntimeException unavailable) {
+            // The incident recorder may use the very same database. Keep the next poll scheduled.
+            System.getLogger(PolarMeridianDispatcher.class.getName()).log(System.Logger.Level.ERROR,
+                    "Could not report a dispatcher failure", unavailable);
+        }
+    }
+
+    private void recordResult(Job job, String attemptId, MailSendOutcome outcome) {
+        Throwable failure = outcome.getFailure().orElse(null);
+        MailSubmissionReceipt receipt = outcome.getSubmissionReceipt().orElse(null);
+        try {
+            if (outcome.getAdmissionRejectionReason() == QUEUE_FULL) {
                 limits.releaseUnsent(attemptId);
                 outbox.defer(job, clock.instant().plusSeconds(5));
-            } else if (failure == null && receipt != null && receipt.getStatus() == ACCEPTED) {
+            } else if (outcome.isSuccessfulAndFullyAccepted()) {
                 limits.complete(attemptId);
                 outbox.markSubmitted(job, receipt);
             } else {
                 // Partial/unknown acceptance, other failures and logging-only/no-receipt
                 // completions are not treated as a successful submission or retried here.
-                outbox.holdForReview(job, failure != null ? failure :
+                outbox.holdForReview(job, attemptId, receipt, failure != null ? failure :
                         new IllegalStateException("Submission needs review: " +
                                 (receipt == null ? "no receipt" : receipt.getStatus())));
             }
         } catch (Exception persistenceFailure) {
-            throw new CompletionException(persistenceFailure);
+            // The worker accepted this task. It can safely try a guarded hold even if the write itself was rejected.
+            holdUnresolvedClaim(job, attemptId, receipt, persistenceFailure);
         }
     }
 
@@ -200,14 +217,6 @@ public final class PolarMeridianDispatcher {
         }
         // The caller next closes the Mailers, then drains completionWorkers (also
         // used by the article's observer). This method does not cancel admitted sends.
-    }
-
-    private static Throwable unwrap(Throwable failure) {
-        while ((failure instanceof CompletionException || failure instanceof ExecutionException)
-                && failure.getCause() != null) {
-            failure = failure.getCause();
-        }
-        return failure;
     }
 
     public static final class Job {
@@ -238,15 +247,13 @@ public final class PolarMeridianDispatcher {
         }
     }
 
-    public static final class PreparedMail {
-        public final Mailer mailer;
+    private static final class PreparedMail {
         /** Same application limit group selected during composition, not a pool or cluster ID. */
         public final String sendingQuotaGroup;
         public final Email email;
         public final AttemptEvidence evidence;
 
-        PreparedMail(Mailer mailer, String sendingQuotaGroup, Email email, AttemptEvidence evidence) {
-            this.mailer = mailer;
+        PreparedMail(String sendingQuotaGroup, Email email, AttemptEvidence evidence) {
             this.sendingQuotaGroup = sendingQuotaGroup;
             this.email = email;
             this.evidence = evidence;
@@ -255,19 +262,13 @@ public final class PolarMeridianDispatcher {
 
     /** Storage input deliberately has no Email, subject, signing keys or rehearsal object. */
     public static final class AttemptEvidence {
-        public final String envelopeSender;
-        public final List<Recipient> recipients;
-        public final DeliveryStatusNotification dsn;
-        public final boolean requireTls;
+        public final SmtpDeliveryEnvelope envelope;
         public final long encodedSize;
         private final byte[] eml;
 
-        AttemptEvidence(MailRehearsal rehearsal, Retention retention) {
-            envelopeSender = rehearsal.getEnvelopeSender();
-            recipients = envelopeRecipients(rehearsal);
-            dsn = rehearsal.getEffectiveEmail().getDeliveryStatusNotification();
-            requireTls = rehearsal.getEffectiveEmail().isTlsRequiredForOnwardDelivery();
-            eml = retention == Retention.EXACT_EML ? finishSmtpLine(rehearsal.getEmlBytes()) : null;
+        AttemptEvidence(MailRehearsal rehearsal, byte[] archiveCopy) {
+            envelope = rehearsal.getDeliveryEnvelope();
+            eml = archiveCopy == null ? null : archiveCopy.clone();
             encodedSize = eml == null ? rehearsal.getEncodedSize() : eml.length;
         }
 
@@ -276,51 +277,11 @@ public final class PolarMeridianDispatcher {
         }
     }
 
-    // SMTP finishes an unterminated last line before its DATA terminator. Do that
-    // explicitly before retaining bytes, without reserializing MIME or repairing bare LF/CR.
-    private static byte[] finishSmtpLine(byte[] eml) {
-        for (int i = 0; i < eml.length; i++) {
-            if ((eml[i] == '\r' && (i + 1 == eml.length || eml[i + 1] != '\n'))
-                    || (eml[i] == '\n' && (i == 0 || eml[i - 1] != '\r'))) {
-                throw new IllegalArgumentException("Outbound EML contains a bare CR or LF");
-            }
-        }
-        if (eml.length >= 2 && eml[eml.length - 2] == '\r' && eml[eml.length - 1] == '\n') {
-            return eml;
-        }
-        byte[] terminated = Arrays.copyOf(eml, eml.length + 2);
-        terminated[eml.length] = '\r';
-        terminated[eml.length + 1] = '\n';
-        return terminated;
-    }
-
-    // Preserve recipient occurrences and their DSN preferences in SMTP envelope order.
-    private static List<Recipient> envelopeRecipients(MailRehearsal rehearsal) {
-        Email effective = rehearsal.getEffectiveEmail();
-        List<Recipient> configured = new ArrayList<>(effective.getOverrideReceivers());
-        if (configured.isEmpty()) {
-            for (RecipientType type : List.of(RecipientType.TO, RecipientType.CC, RecipientType.BCC)) {
-                effective.getRecipients().stream().filter(recipient -> type.equals(recipient.getType()))
-                        .forEach(configured::add);
-            }
-        }
-        List<String> addresses = rehearsal.getEnvelopeRecipients();
-        if (configured.size() != addresses.size()) {
-            throw new IllegalArgumentException("Use recipient builders, not raw recipient headers");
-        }
-        List<Recipient> envelope = new ArrayList<>();
-        for (int i = 0; i < addresses.size(); i++) {
-            envelope.add(new Recipient(null, addresses.get(i), null, null,
-                    configured.get(i).getDeliveryStatusNotificationNotifyOptions()));
-        }
-        return List.copyOf(envelope);
-    }
-
     /**
      * Application database adapter. claimNextDue atomically claims and commits one
      * eligible row with a fresh claim token. It uses the workload assigned during
      * onboarding, checks expiry/suspension and retains the original request age.
-     * Updates must match that claim token, commit durably and be idempotent.
+     * Updates must match the owner, claim token and unfinished state, commit durably and be idempotent.
      * A crashed/expired claim goes to review, not straight back to pending: SMTP
      * might have accepted it. A timed-out Java process is not proof of an unsent mail.
      */
@@ -328,7 +289,9 @@ public final class PolarMeridianDispatcher {
         Optional<Job> claimNextDue(Workload workload, Instant now);
         void defer(Job job, Instant notBefore);
         void markSubmitted(Job job, MailSubmissionReceipt receipt);
-        void holdForReview(Job job, Throwable reason);
+        // An early failure may have no archived attempt or receipt. Keep any SMTP evidence
+        // alongside the failure even if the independent result observer could not persist it.
+        void holdForReview(Job job, String attemptId, MailSubmissionReceipt receipt, Throwable reason);
     }
 
     /**
@@ -360,8 +323,8 @@ public final class PolarMeridianDispatcher {
 
     /** See JdbcDispatchLimits for the database-backed implementation. */
     public interface SendLimits {
-        boolean tryAcquire(String attemptId, String requestId, String sendingQuotaGroup,
-                Workload workload, int recipientCount) throws Exception;
+        /** Charge the claim or return the unsent job to the outbox in one transaction. Only a charge permits submission. */
+        boolean tryAcquireOrDefer(String attemptId, Job job, String sendingQuotaGroup, int recipientCount) throws Exception;
         void complete(String attemptId) throws Exception;
         void releaseUnsent(String attemptId) throws Exception;
     }

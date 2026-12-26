@@ -9,26 +9,33 @@ import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.api.email.config.OpenPgpEncryptionConfig;
 import org.simplejavamail.api.email.config.OpenPgpSigningConfig;
+import org.simplejavamail.api.integration.MailJobPreparer;
+import org.simplejavamail.api.mailer.AdmissionGrant;
 import org.simplejavamail.api.mailer.MailRehearsal;
 import org.simplejavamail.api.mailer.MailRecipientResult;
 import org.simplejavamail.api.mailer.MailRetryDisposition;
-import org.simplejavamail.api.mailer.MailSend;
 import org.simplejavamail.api.mailer.MailSendResultObserver;
 import org.simplejavamail.api.mailer.MailSendOutcome;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
+import org.simplejavamail.api.mailer.MailSubmission;
+import org.simplejavamail.api.mailer.PullResult;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
 import org.simplejavamail.api.mailer.config.TransportStrategy;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 
 /**
  * Small application helpers from the fictional RelayDesk case study.
- * Targets Simple Java Mail 10.0.0 with its batch module, not the published 9.x API.
+ * The pooled route uses the batch module. Protected replies also use OpenPGP.
  * See README.md for the surrounding application responsibilities and limitations.
  */
 public final class RelayDeskMailExamples {
@@ -75,15 +82,58 @@ public final class RelayDeskMailExamples {
             .buildMailer();
     }
 
-    // Register the attempt and its Message-ID before submitting the prepared Email.
-    public static MailSendResultObserver observerFor(AttemptResults attemptResults) {
-        return outcome -> attemptResults.record(outcome.getInitialMessageId(), outcome);
+    /** A failure before submission has no receipt. A failed storage write can follow acceptance. */
+    @FunctionalInterface
+    public interface Review<T> {
+        void hold(T job, MailSubmissionReceipt receipt, UUID observationId, Throwable reason);
     }
 
-    // The dispatcher has admitted the job and durably saved its attempt record.
-    // Reuse the customer's approved Mailer, with its completion observer configured.
-    public static MailSend<MailSubmissionReceipt> submitReply(Mailer customerMailer, Email reply) {
-        return customerMailer.async().sendMail(reply);
+    /**
+     * The Mailer has saved a place for one reply. Only now does RelayDesk claim the job and assign
+     * its Message-ID. If there is no work, returning gives the unused place back to the Mailer.
+     */
+    public static <T> PullResult dispatchNextReply(AdmissionGrant grant, Supplier<Optional<T>> claimNext,
+            MailJobPreparer<T> replies, Executor storageWorkers, BiConsumer<T, MailSendOutcome> recordOutcome,
+            Review<T> review) {
+        Optional<T> next = claimNext.get();
+        if (next.isEmpty()) {
+            return PullResult.WAIT_FOR_WORK;
+        }
+        T job = next.get();
+        final MailSubmission send;
+        final String attemptId;
+        try {
+            Email reply = replies.prepare(job);
+            attemptId = reply.getId();
+            send = grant.sendMail(reply);
+        } catch (RuntimeException failure) {
+            review.hold(job, null, null, failure);
+            return PullResult.CONTINUE;
+        }
+        // Only a storage worker updates the ticket. An unavailable worker leaves the attempt in SENDING.
+        var recorded = send.getOutcome().<Void>handleAsync((outcome, startFailure) -> {
+            if (startFailure != null) {
+                review.hold(job, null, null, startFailure);
+            } else {
+                try {
+                    recordOutcome.accept(job, outcome);
+                } catch (RuntimeException writeFailed) {
+                    review.hold(job, outcome.getSubmissionReceipt().orElse(null), outcome.getObservationId(), writeFailed);
+                }
+            }
+            return null;
+        }, storageWorkers);
+        recorded.exceptionally(failure -> {
+            System.getLogger(RelayDeskMailExamples.class.getName()).log(System.Logger.Level.ERROR,
+                    "Could not store reply attempt " + attemptId + " (" + originalFailure(failure).getClass().getSimpleName()
+                            + "). Reconcile this attempt before retrying.");
+            return null;
+        });
+        return PullResult.CONTINUE;
+    }
+
+    private static Throwable originalFailure(Throwable failure) {
+        return failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
     }
 
     // Destination approval and TLS configuration precede this dedicated, no-message probe.
@@ -156,16 +206,6 @@ public final class RelayDeskMailExamples {
                 "ticket+" + conversationToken + "@replies.kestrel-outfitters.com")
             .withBounceTo("bounce+" + attemptToken + "@bounces.kestrel-outfitters.com")
             .buildEmail();
-    }
-
-    /**
-     * RelayDesk application adapter, NOT a Simple Java Mail interface.
-     * Implementations must support concurrent callbacks, durable result recording
-     * and recovery/reporting of failed writes. A recording failure must not resend mail.
-     */
-    @FunctionalInterface
-    public interface AttemptResults {
-        void record(String initialMessageId, MailSendOutcome outcome);
     }
 
     /**

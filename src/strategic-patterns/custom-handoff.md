@@ -13,7 +13,17 @@ mermaid: true
 
 ## Start here
 
-Download and extract the [complete Simple Java Mail sources](https://github.com/bbottema/simple-java-mail/archive/refs/heads/codex/10.0.0.zip), or use your existing [matching source checkout](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0). Open a terminal in the directory containing `pom.xml` and `tools/`.
+This Docker build needs both the Java library and the case-study helpers. Choose one way to get them.
+
+- **Download two ZIPs.** Extract the [complete Simple Java Mail sources](https://github.com/bbottema/simple-java-mail/archive/refs/heads/codex/10.0.0.zip). Open the directory containing `pom.xml` and `tools/`. Extract the [examples ZIP](/assets/guides/integration-patterns/strategic-patterns.zip) into that same directory, merging the folders. It supplies the helpers under `simplejavamail.org/` that GitHub leaves out of its archive.
+- **Use Git.** Clone with the website submodule and enter the checkout.
+
+```text code-small
+git clone --recurse-submodules --branch codex/10.0.0 https://github.com/bbottema/simple-java-mail.git
+cd simple-java-mail
+```
+
+Already have the [matching checkout](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0)? From its root, run `git submodule update --init --recursive` to fetch the matching website sources.
 
 You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.24.4 or newer. Set aside several GB of disk space and at least 4 GB of Docker memory, with more room for brokers and workflow engines. Docker runs the JDK, Maven and the services for each demo. The local examples use synthetic data and run without a real mail account.
 
@@ -24,7 +34,7 @@ docker compose -f tools/integration-patterns/custom-handoff/compose.yaml up --bu
 docker compose -f tools/integration-patterns/custom-handoff/compose.yaml run --rm scenario
 ```
 
-Open [the handoff results](http://localhost:8787/jobs). A successful job is `HANDED_OFF`; a rejected package or lost confirmation is `HELD`. The scenario also verifies/decrypts the stored package inside Docker. No SMTP server runs in this stack.
+Open [the handoff results](http://localhost:8787/jobs). Expect `HANDED_OFF` for a confirmed handoff and `HELD` for a rejected package or lost confirmation. If you enable logging-only mode, the job reports `LOGGING_ONLY` because the gateway never receives a call. The scenario also verifies and decrypts the stored package inside Docker. No SMTP server runs in this stack.
 
 ## Follow one job
 
@@ -56,7 +66,9 @@ The example doesn't start or configure an SMTP server. The receiver can store or
 
 ## Protected packages
 
-Send the prepared MIME bytes alongside the separate envelope data, including hidden recipients. Keep Email, Mailer, configuration and private-key objects out of the package. If you rebuild MIME from parsed fields, you can change the bytes and break the protection you're trying to preserve.
+In `HandoffTransport.sendMessage`, [`integration.resolveDeliveryEnvelope(email, message)`](/integration-toolbox.html#section-custom-handoff) finds the intended recipients before the demo leaves the Bcc header out of the exported invoice. That way the gateway still receives the archive address. The callback also checks that the gateway can honor the requested delivery options before handing anything over.
+
+Send the prepared MIME bytes alongside the separate envelope data. Keep Email, Mailer, configuration and private-key objects out of the package. If you rebuild MIME from parsed fields, you can change the bytes and break the protection you're trying to preserve.
 
 The receiver decrypts the synthetic partner message, verifies its signature and stores an encrypted copy. Its development certificate and archive key let you try those steps locally. You'll need your own way to establish trust and manage keys for real partners.
 
@@ -90,6 +102,8 @@ docker compose -f tools/integration-patterns/custom-handoff/compose.yaml -f tool
 </details>
 
 ## Source and cleanup
+
+At shutdown the HTTPS receiver gives active responses one second to finish. It keeps waiting for handlers that are still saving packages, even if the caller is interrupted. The client can lose its connection before the write finishes. If that happens, use the package ID to check what the receiver kept before repeating the handoff.
 
 [Download the examples](/assets/guides/integration-patterns/strategic-patterns.zip). The [source README](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns/custom-handoff) describes the gateway contract; the [workbench notes](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns) describe resources and verification. You implement the handoff in your application with CustomMailer.
 

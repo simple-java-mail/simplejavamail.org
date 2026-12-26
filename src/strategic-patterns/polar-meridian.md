@@ -20,7 +20,17 @@ mermaid: true
 
 ## Start here
 
-Download and extract the [complete Simple Java Mail sources](https://github.com/bbottema/simple-java-mail/archive/refs/heads/codex/10.0.0.zip), or use your existing [matching source checkout](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0). Open a terminal in the directory containing `pom.xml` and `tools/`.
+This Docker build needs both the Java library and the case-study helpers. Choose one way to get them.
+
+- **Download two ZIPs.** Extract the [complete Simple Java Mail sources](https://github.com/bbottema/simple-java-mail/archive/refs/heads/codex/10.0.0.zip). Open the directory containing `pom.xml` and `tools/`. Extract the [examples ZIP](/assets/guides/integration-patterns/strategic-patterns.zip) into that same directory, merging the folders. It supplies the helpers under `simplejavamail.org/` that GitHub leaves out of its archive.
+- **Use Git.** Clone with the website submodule and enter the checkout.
+
+```text code-small
+git clone --recurse-submodules --branch codex/10.0.0 https://github.com/bbottema/simple-java-mail.git
+cd simple-java-mail
+```
+
+Already have the [matching checkout](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0)? From its root, run `git submodule update --init --recursive` to fetch the matching website sources.
 
 You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.24.4 or newer. Set aside several GB of disk space and at least 4 GB of Docker memory, with more room for brokers and workflow engines. Docker runs the JDK, Maven and the services for each demo. The local examples use synthetic data and run without a real mail account.
 
@@ -31,17 +41,27 @@ docker compose -f tools/integration-patterns/polar-meridian/compose.yaml up --bu
 docker compose -f tools/integration-patterns/polar-meridian/compose.yaml run --rm scenario
 ```
 
-Open [the jobs](http://localhost:8787/jobs), [attempts](http://localhost:8787/attempts), [limits](http://localhost:8787/limits) and [events](http://localhost:8787/events) to see what the application recorded. These endpoints are only for inspecting the local demo. Its test SMTP servers keep all mail locally, and the scenario supplies synthetic delivery notifications.
+Open [the jobs](http://localhost:8787/jobs), [attempts](http://localhost:8787/attempts), [limits](http://localhost:8787/limits) and [events](http://localhost:8787/events) to see what the application recorded. These endpoints are only for inspecting the local demo. Its test SMTP servers keep all mail locally.
 
-Expect urgent work to finish while bulk work waits. You should also see the approved relay switch from A to B and back to A, matching bytes in the protected archive, and an event asking for attention when the scenario makes a result write fail.
+First, check [which invoice got the last daily place](#shared-sending-limits). Then watch urgent work finish while bulk work waits. You should also see the approved relay switch from A to B and back to A, matching bytes in the protected archive, and an event asking for attention when the scenario makes a result write fail.
 
 ## Follow one job
 
-Pick a protected urgent job in `/jobs`. Find its send in `/attempts` and query `/archive-proof?id=<job-id>`. Look for `sameBytes: true`, which confirms that the bytes in the archive match the message captured by the relay.
+Compare two decisions in [Ravi’s Dispatcher](/assets/journal/articles/polar-meridian/examples/PolarMeridianDispatcher.java). For a bulk job, `reserveBeforePreparing` asks the selected Mailer for [one place](/sending-and-execution.html#section-capacity) before signing. If every place is taken, it defers the job without a quota charge or an archive entry. If the shared quota is exhausted, it gives the place back.
+
+Urgent and routine jobs leave that place available during preparation and risk a full queue afterward. Look in `/attempts` for a request with `_defer_` in its name and a `NO_RECEIPT` entry. The scenario submits five protected jobs while the two dispatchers have room for four. The dispatcher checks `outcome.getAdmissionRejectionReason() == QUEUE_FULL` before deferring the job. That leaves an earlier archived copy under the same request ID. In `/jobs`, match the job’s `submitted_attempt_id` to its later entry in `/attempts`. Query `/archive-proof?id=<job-id>` and check that `attemptId` matches the submitted attempt and `sameBytes` is true.
+
+In the Dispatcher’s `prepare` method, [`finalizeForQueue`](/integration-toolbox.html#section-finalize-for-queue) turns the full rehearsal into the exact Email used for both the archive and the send. The dispatcher still decides which jobs warrant keeping a copy. `PolarStorage` also encrypts the delivery envelope, so the archive preserves instructions that never appear in the visible headers.
+
+The dispatcher uses `send.getOutcome()` to update the original job. The observer records the attempt in the archive. When the scenario deliberately breaks the archive write, check the job’s state alongside the alert in `/events`. An accepted message can need investigation without needing a second send.
+
+Both writes share four workers and 128 waiting places per instance. A slow archive can fill the queue and crowd out a job update. A rejected update leaves the claim in place for reconciliation. If the archive misses a timing, the dispatcher can still record the receipt from `getOutcome()`. A failure generating the observation ID puts the claim on hold before sending.
+
+Find the two held jobs ending in `_observer_partial` and `_observer_unknown`. Their `held_attempt_id` values identify the failed archive updates. PostgreSQL still has the SMTP status and any confirmed recipients on the job itself. Only the partial submission lists an accepted mailbox.
 
 For that job’s code path, start where the application connects the [Dispatcher](/assets/journal/articles/polar-meridian/examples/PolarMeridianDispatcher.java) to the Mailers. Follow `preparation` to see how the protected bytes are produced, then `recordOutcome` to see where the attempt is saved. [Application wiring](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/polar-meridian/src/main/java/PolarMeridianApplication.java) · [Job and attempt storage](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/polar-meridian/src/main/java/PolarStorage.java)
 
-The scenario also injects a result-write failure. Open `/events` for the attention event from that case. For rate accounting, the JDBC limiter tracks the allowance shared by both instances. SJM applies the local limit inside each factory. [JDBC limiter](/assets/journal/articles/polar-meridian/examples/JdbcDispatchLimits.java) · [Optional telemetry setup](#opentelemetry)
+The scenario also injects a result-write failure. Open `/events` for the attention event from that case. The JDBC limiter accounts for recipients across both instances. Each Mailer limits its local workers, queue and SMTP connections. This example does not configure a separate SJM sending rate. [JDBC limiter](/assets/journal/articles/polar-meridian/examples/JdbcDispatchLimits.java) · [Optional telemetry setup](#opentelemetry)
 
 ## The problem
 
@@ -56,7 +76,7 @@ flowchart LR
     jobs["Application requests"] --> db["PostgreSQL outbox + shared allowance"]
     db --> first["Dispatcher 1"]
     db --> second["Dispatcher 2"]
-    first --> urgent["Urgent Mailer → A or approved B"]
+    first --> urgent["Urgent + routine Mailer → A or approved B"]
     second --> urgent
     first --> bulk["Separate bulk Mailer"]
     second --> bulk
@@ -66,15 +86,28 @@ flowchart LR
 
 ## Urgent mail under bulk load
 
-Two dispatchers share PostgreSQL, with separate polling and Mailers for urgent, routine and bulk work. The scenario queues a bulk backlog and blocks its shared sending allowance, then checks that an urgent job can still finish.
+Two dispatchers share PostgreSQL. Each polls urgent, routine and bulk work independently. Urgent and routine jobs share the primary Mailer and its approved failover route. Bulk jobs use their own Mailer. The scenario queues a bulk backlog and blocks its shared sending allowance, then checks that an urgent job can still finish.
 
 SJM manages the local workers and SMTP connections. Your application decides which jobs can run and how to divide the allowance shared by both instances.
 
 ## Shared sending limits
 
-Before admitting work, the article's JDBC limiter locks the database row for that workload and charges the send against its allowance. Both instances check the same record, so one class of mail can't use another's allocation. Switching to a backup relay doesn't give a job a fresh allowance either.
+Look for `"routineRecipientCharges": [1, 1, 2, 1]` in the scenario output. Open [the ledger](http://localhost:8787/limits) and follow the `ROUTINE` rows by the end of their request IDs. Both dispatchers share this ledger.
 
-SJM's own sending rules apply within a MailerFactory, so they don't replace this shared check. The demo allocations are made up for testing; you'll need to choose limits that fit your provider and workload.
+| Request | Recipients charged | What happened |
+| --- | ---: | --- |
+| `_seed` | 1 | The first email leaves one place in the daily budget. |
+| `_invoice` | 1 | The older statement needs two places. This invoice can use the one left today. |
+| `_statement` | 2 | Two places become available. The statement gets both before the later invoice. |
+| `_later` | 1 | The later invoice goes through when another place opens. |
+
+The scenario changes the test limits through the operator endpoint so you can watch this happen in seconds. In the application, [Ravi’s limiter](/assets/journal/articles/polar-meridian/examples/JdbcDispatchLimits.java) checks the past second and the past 24 hours while it holds the lock for that workload. The number of recipients comes from the rehearsed envelope, including the copy for Finance. Changing relays spends no extra allowance.
+
+A newer invoice might be ready while the other instance is still preparing the statement. Check `olderJobHasPriority` to see why the invoice waits. When the dispatcher picks the statement up again, it keeps priority for up to thirty seconds. Neither a database lock nor an SMTP connection is held during preparation. If the worker stalls, the other invoices can proceed after that interval. The worker that claimed the statement can still finish and submit it.
+
+The original request deadline stays fixed. Look for `EXPIRED` in [the jobs](http://localhost:8787/jobs) if a prolonged daily shortage prevents another turn. Reposting the same ID leaves it expired. A missing result on an already claimed job calls for investigation because SMTP may have accepted it.
+
+If you add [SJM sending limits](/sending-and-execution.html#section-sending-limits), they apply within a single SimpleJavaMail factory. The shared JDBC check still matters across processes. Choose allocations that fit your provider and workload.
 
 ## Protected archive
 
@@ -92,7 +125,9 @@ Waiting for a worker or a sending allowance doesn't trigger failover. Once submi
 
 Try making the archive-result write fail and look for the event asking for attention. The mail may have been accepted even though saving the result failed, so a missing record isn't enough reason to send it again.
 
-When a dispatcher claims a job, it stores a token that identifies the claim. If that process disappears before recording a result, the job stays unavailable for automatic retry. Check the submission records before deciding how to recover it.
+A client can disconnect while a request is still saving a job. At shutdown the application stops accepting requests and waits for those handlers to finish. Then it stops polling, drains sends and waits for the result workers before closing the database. If a drain times out, the application leaves the resources that worker may need open.
+
+When a dispatcher claims a job, it stores a token that identifies the claim. If the result workers reject the update, look for the attempt ID in the application log. The claim and quota charge stay in place, just as they would if the process disappeared before saving the result. Check the submission records before deciding how to recover it.
 
 ## OpenTelemetry
 

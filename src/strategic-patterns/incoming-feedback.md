@@ -31,7 +31,7 @@ A successful send should show up as `SUBMITTED`. If the server accepts only some
 
 Begin at [`PatternEndpoints.report`](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/common/src/main/java/org/simplejavamail/examples/patterns/PatternEndpoints.java) to see how received mail enters the application. It converts the EML into an Email, then passes the report data to [`JobStore.recordFeedback`](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/common/src/main/java/org/simplejavamail/examples/patterns/JobStore.java), which matches it to a job and saves it. From there, follow the job ID and action into [`IncomingFeedback`](https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/tools/integration-patterns/incoming-feedback/src/main/java/org/simplejavamail/examples/patterns/IncomingFeedback.java) and its business HTTP endpoint. That endpoint gets a small message it can act on without needing to understand MIME.
 
-Append `delayed` to the scenario command, then look for `DELAYED` in the job record and the resulting `HTTP_BUSINESS_FEEDBACK` event. Try sending the same report again, or one that doesn't match a job. Neither should trigger another business action.
+Append `delayed` to the scenario command. The HTTP events show `DELAYED` and then `RELAYED`. A second copy of the delay arrives in a different email. The job still says `RELAYED` and the business endpoint receives no second delay.
 
 ## The problem
 
@@ -47,7 +47,13 @@ The [submission-receipt walkthrough](/analyzing-send-results.html) and [Reading 
 
 ## Delivery reports into application data
 
-Look for `getDeliveryStatusReport()` after the ordinary Email conversion. The application checks which job the report belongs to, whether it's a duplicate and whether a newer update has already arrived. It then builds its own HTTP DTO from the report data, so downstream code doesn't need the Email or report object.
+Look for `getDeliveryStatusReport()` after the ordinary Email conversion. The application checks the envelope ID against the saved attempt and the reported mailbox against the accepted recipient. This demo has at most one accepted recipient per job. A report for another mailbox, a rejected address or an attempt without confirmed acceptance needs review. A service sending to more recipients would keep separate delivery results for each.
+
+The example also checks that the action makes sense with the status. A report that says `DELIVERED` alongside `5.1.1` needs review. A temporary problem can mean either a delay or a final failure if the server has given up.
+
+One address can also stand for a mailing list. An `EXPANDED` report says the server expanded that address into others. The demo sends it for review even if the report names only the list.
+
+Check `/events` for `DUPLICATE_REPORT`. PostgreSQL keeps each distinct report and separately records which actions have already been applied for the attempt and mailbox. That second check still works when another action arrived in between. A delay reported after a final failure produces `FEEDBACK_NEEDS_REVIEW` and leaves the failure in place. Only a new matching action reaches the HTTP endpoint.
 
 <span id="inspect-the-failure-not-just-the-happy-path" aria-hidden="true"></span>
 

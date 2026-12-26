@@ -265,8 +265,10 @@ if (next.isEmpty()) {
     return;
 }
 Job job = next.get();
-PreparedMail prepared = prepare(job);
-MailSend<MailSubmissionReceipt> send = sendArchived(prepared, job.requestId);
+preparation.checkPermissions(job);
+ComposedMail composed = preparation.compose(job);
+PreparedMail prepared = prepare(job, composed);
+MailSubmission send = sendArchived(prepared, job.requestId, composed.mailer.async()::sendMail);
 ```
 
 *Leonie's confirmation becomes one claimed job, then one sending attempt.*
@@ -323,7 +325,7 @@ public ComposedMail compose(Job job) {
 
 *Look up the claimed confirmation request and pass its data to the composer.*
 
-This implementation handles order-confirmation jobs; the application selects the corresponding composition logic for other notification types. The Dispatcher always calls `preparation.compose(job)`. Back in `prepare(job)`, Ravi gives the returned Email a fresh attempt Message-ID and rehearses the send without contacting SMTP:
+This implementation handles order-confirmation jobs; the application selects the corresponding composition logic for other notification types. The Dispatcher always calls `preparation.compose(job)`. In `prepare(job, composed)`, Ravi gives the returned Email a fresh attempt Message-ID and rehearses the send without contacting SMTP:
 
 ```java
 preparation.checkPermissions(job);
@@ -337,7 +339,7 @@ Email email = attempt.buildEmail();
 
 MailRehearsal rehearsal = mailer.rehearse(email);
 preparation.checkFinalMessage(job, mailer, rehearsal);
-List<String> recipients = rehearsal.getEnvelopeRecipients();
+List<Recipient> recipients = rehearsal.getDeliveryEnvelope().getRecipients();
 long encodedBytes = rehearsal.getEncodedSize();
 ```
 
@@ -423,37 +425,31 @@ If a check fails, the application holds the maintenance update and records why; 
 
 Ravi has the sending permissions and security requirements sorted out for the order confirmation and maintenance update. But Marketing also has a newsletter for 300,000 people in Europe. For this exercise, the messaging team caps bulk mail at eighty recipient submissions per second. Even at that rate, it takes just over an hour to submit the newsletter. Login codes need to get through while that batch is still running, so Ravi's Dispatcher enforces a separate allocation for each traffic class, agreed with the messaging team.
 
-Some providers also impose a daily ceiling, such as [Amazon SES's rolling twenty-four-hour limit](https://docs.aws.amazon.com/ses/latest/dg/manage-sending-quotas.html). If Polar Meridian's SMTP service does too, Ravi must cap Marketing's total sends as well. Between `prepare()` and `sendArchived()`, his application-level `limits.tryAcquire(...)` checks the `sendingQuotaGroup` selected earlier, together with the job's traffic class:
+{{! #1001 · Revisit the quota check below once envelope preview research establishes which recipients can be known before rehearsal. Keep the final charge tied to the approved envelope. }}
+Some providers also impose a daily ceiling, such as [Amazon SES's rolling twenty-four-hour limit](https://docs.aws.amazon.com/ses/latest/dg/manage-sending-quotas.html). Ravi checks both limits before archiving the email. A statement addressed to one customer can cost two places if Finance gets a copy. Ravi counts the recipients on the rehearsed envelope, including any copies the Mailer adds. That has a cost of its own. If the job has to wait, the next attempt can repeat signing and encryption.
 
 ```java
-if (!limits.tryAcquire(prepared.email.getId(), job.requestId,
-        prepared.sendingQuotaGroup, // Dispatcher database group, e.g. "eu-application-mail"
-        job.workload, prepared.evidence.recipients.size())) {
-    outbox.defer(job, clock.instant().plusSeconds(1));
+int recipients = prepared.evidence.envelope.getRecipients().size();
+if (!limits.tryAcquireOrDefer(prepared.email.getId(), job, prepared.sendingQuotaGroup, recipients)) {
     return;
 }
 ```
 
-*Marketing's next job stays in the database; urgent polling carries on.*
+*When Marketing runs out of room, the job goes back into the database and urgent polling carries on.*
 
-Ravi's [application-side limiter](/assets/journal/articles/polar-meridian/examples/JdbcDispatchLimits.java) uses a shared database. The `sendingQuotaGroup` argument and `workload` select a row in `mail_dispatch_limit`. The limiter locks that row with [`SELECT ... FOR UPDATE`](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS), then checks and charges usage in that transaction:
+Both dispatchers use the same [application-side limiter](/assets/journal/articles/polar-meridian/examples/JdbcDispatchLimits.java). Each locks the row for its quota group and traffic class with [`SELECT ... FOR UPDATE`](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS). In that transaction it checks that it still owns the job and either charges the allowance or records how many places the job needs for its next turn.
 
-```java
-Limit limit = lockLimit(tx, sendingQuotaGroup, workload);
-Instant now = databaseTime(tx);
-Usage used = countUsage(tx, sendingQuotaGroup, workload, now);
-if (recipientCount > limit.perSecond - used.lastSecond
-        || recipientCount > limit.per24Hours - used.retainedDay) {
-    tx.rollback();
-    return false;
-}
-insertCharge(tx, attemptId, requestId, sendingQuotaGroup, workload, recipientCount, now);
-tx.commit();
-```
+### How long can a statement wait?
 
-*Two dispatcher instances cannot both spend the same remaining share.*
+Noor tries a deliberately small limit of two recipients per second. An invoice has just used one place. The statement needs both, so Ravi puts it back for a second. When he picks it up again, the other dispatcher has already sent another invoice. Keep the invoices coming and that statement could sit there all morning.
 
-The shares must fit the service's agreed allocation, accounting for other senders too. Count every recipient, including CC and BCC. Async queues can still bunch up SMTP attempts, so relays enforce their own limits. The [accounting notes](/assets/journal/articles/polar-meridian/examples/README.md) cover unfinished attempts, rolling windows and database costs.
+Ravi gives the older statement first turn as soon as it fits the remaining daily allowance. That can mean leaving one place unused until the statement can take both. Both dispatchers can see the statement’s turn while it waits and for up to thirty seconds while a worker prepares it again. If that worker disappears, other invoices can then pass. The statement stays claimed until the team can establish what happened.
+
+Waiting for a place to come back in the rolling 24-hour window could take hours. If only one place remains in the rolling day, Ravi lets an invoice use it. If two places never become available together, the statement can still expire. That’s a reason for Noor to look at the allocation Finance agreed with the messaging team.
+
+[Run the two dispatchers together](/patterns/polar-meridian.html#shared-sending-limits) and look for `"routineRecipientCharges": [1, 1, 2, 1]`. The first email left one place for the invoice. When two places came back, the statement went ahead of the next invoice.
+
+The shares must fit the service's agreed allocation, accounting for other senders too. Async queues can still bunch up SMTP attempts, so relays enforce their own limits. The [accounting notes](/assets/journal/articles/polar-meridian/examples/README.md) cover unfinished attempts, rolling windows and database costs.
 
 ### Size workers for the busy periods
 
@@ -504,7 +500,24 @@ Four replicas:
 
 The worker and queue limits need load testing. A [bounded async queue](/sending-and-execution.html#section-async-queue) counts waiting tasks, so the platform also limits request size and concurrent preparation to control memory use.
 
-Unlike [Staple & Sons' single queue](/case-studies/staple-and-sons.html#the-dispatcher-in-full), Ravi's separate polls keep urgent work moving when bulk is waiting. His dispatcher's `recordResult()` defers rejected jobs; we'll [fill that in during the relay rehearsal](#noor-takes-a-relay-offline-does-urgent-mail-keep-moving).
+[Staple & Sons](/case-studies/staple-and-sons.html#leave-the-23rd-job-in-the-database) can reserve a place before preparing the next invoice. [Sam at RelayDesk](/case-studies/relaydesk.html#when-a-customer-s-pool-has-room) can even wait for a particular customer’s pool to have room. Both know which Mailer they'll use before they claim a job.
+
+Ravi learns which Mailer to use during composition. By then he’s claimed the job, but he hasn’t given it a Message-ID, signed it, charged the shared quota or written an archive entry. That makes this a good moment to [reserve a place](/sending-and-execution.html#section-capacity) for a bulk email.
+
+```java
+var available = composed.mailer.async().sendReservation().reserveIfAvailable();
+if (available.isEmpty()) {
+    outbox.defer(job, clock.instant().plusSeconds(1));
+    return;
+}
+try (var place = available.get()) {
+    prepareAndSend(job, composed, place::sendMail);
+}
+```
+
+*When the bulk Mailer is full, Marketing can try again without having spent time signing the message.*
+
+The reservation occupies one local sending place during rehearsal and storage. SMTP connections stay available. If the shared quota check fails, leaving the block returns the place. Urgent and routine jobs use the ordinary `composed.mailer.async()::sendMail` path. That leaves every place available during preparation, with a chance of rejection afterward. We'll [see how Ravi handles a full queue](#noor-takes-a-relay-offline-does-urgent-mail-keep-moving).
 
 An application that already schedules and claims order jobs can give its [Integration Toolbox worker](/integration-toolbox.html#section-send-claimed-job) an order number and revision and have its own composer build the confirmation at send time. Ravi's dispatcher also decides which traffic can use each regional Mailer and how much work to admit.
 
@@ -671,43 +684,37 @@ Leonie has an order number; Support should be able to use it to find her confirm
 
 Ravi retains finalized EML for order confirmations and maintenance updates, with the envelope and business-event ID. Login codes, newsletters and other streams get attempt metadata only. The approved message rules select retention, independently of urgency.
 
-In `prepare()`, Ravi's `AttemptEvidence` keeps the rehearsal metadata and, when required, the message bytes. `PreparedMail` brings that evidence and the Email back to the dispatcher:
+Ravi has already checked the full rehearsal. Rebuilding the confirmation later could give him a different signature or Message-ID. He asks the [Integration Toolbox](/integration-toolbox.html#section-finalize-for-queue) to keep that version together with its delivery instructions. Polar Meridian also insists on a fixed bounce address for retained mail, whichever relay accepts it.
 
 ```java
-AttemptEvidence evidence = new AttemptEvidence(rehearsal, composed.retention);
-Email submission = composed.retention == Retention.EXACT_EML
-    ? exactSubmission(evidence) : email;
-return new PreparedMail(mailer, composed.sendingQuotaGroup, submission, evidence);
+boolean retainContent = composed.retention == Retention.EXACT_EML;
+if (retainContent && rehearsal.getDeliveryEnvelope().getSender() == null) {
+    throw new IllegalArgumentException("Retained mail needs an explicit envelope sender (withBounceTo)");
+}
+Email submission = retainContent ? mail.integration().finalizeForQueue(rehearsal) : email;
+byte[] archiveCopy = retainContent ? mail.converter().fromEmail(submission).toEmlBytes() : null;
+AttemptEvidence evidence = new AttemptEvidence(rehearsal, archiveCopy);
+return new PreparedMail(composed.sendingQuotaGroup, submission, evidence);
 ```
 
-*Keep Leonie's confirmation for later reference; retain only attempt metadata for her login code.*
+*Keep Leonie's confirmation for later reference. Retain only attempt metadata for her login code.*
 
-For retained mail, finalization adds SMTP's terminating line break when needed and rejects malformed line endings. `exactSubmission(evidence)` rejects outbound Bcc headers before using SJM's [exact-EML builder](/email-conversion.html#section-exact-eml):
+Ravi takes the archive copy from the finished Email because SMTP can require one last line break. The [exact Email](/email-conversion.html#section-exact-eml) keeps the signature. Alongside the bytes he saves `rehearsal.getDeliveryEnvelope()`. This one object keeps the sender, every recipient in order, even a repeated mailbox with different notification preferences, and the decision about continuing after a rejection. It also tells him whether the relay must support delivery notifications.
+
+If Support needs to inspect a retained confirmation later, Ravi can put the two pieces back together without signing it again or sending it.
 
 ```java
-ExactEmailBuilder exact = mail.emailBuilder()
-    .startingFromExactEml(evidence.getEmlBytes().orElseThrow())
-    .withEnvelopeRecipients(evidence.recipients.toArray(new Recipient[0]))
-    .withEnvelopeSender(evidence.envelopeSender);
-SmtpDeliveryOptions.Builder delivery = SmtpDeliveryOptions.builder();
-if (evidence.dsn != null) {
-    delivery.withDeliveryStatusNotification(evidence.dsn);
-}
-if (evidence.requireTls) {
-    delivery.withTlsRequiredForOnwardDelivery();
-}
-return exact.withSmtpDeliveryOptions(delivery.build()).buildEmail();
+Email restored = mail.emailBuilder().startingFromExactEml(archivedBytes)
+    .withDeliveryEnvelope(savedEnvelope)
+    .buildEmail();
 ```
 
-*Keep the protected bytes unchanged, with the same recipients and transport requirements.*
-
-The exact path won't apply defaults or sign again. Inside `sendArchived()`, the application's repository commits the attempt, encrypting retained EML at rest, before handing the prepared email to SJM:
+Ravi passes the chosen send method to `sendArchived` as `submit`. The archive encrypts and commits the attempt before the Dispatcher hands the prepared email to SJM. Both approved relays can submit these bytes without applying another template or signing them again.
 
 ```java
-MailSend<MailSubmissionReceipt> sendArchived(
-        PreparedMail prepared, String requestId) {
+MailSubmission sendArchived(PreparedMail prepared, String requestId, Function<Email, MailSubmission> submit) {
     archive.insertAttempt(prepared.email.getId(), requestId, prepared.evidence);
-    return prepared.mailer.async().sendMail(prepared.email);
+    return submit.apply(prepared.email);
 }
 ```
 
@@ -751,7 +758,7 @@ MailSendResultObserver observationSink = outcome -> {
 
 The failure counters are application `AtomicLong`s exported to monitoring. Callbacks can run concurrently, so the adapters are thread-safe and archive writes are idempotent by Message-ID.
 
-The stage labels are written at completion from the recorded timestamps, with missing stages left absent: preparation or scheduling may have failed before execution started.
+Ravi writes the stage labels at completion and leaves out any stage the send never reached. If the Mailer turned the job away because its queue was full, there’s no `STARTED` time. If the worker started and the selected Mailer’s validation failed, there is.
 
 Support can now find the attempts for Leonie's order and check what happened at the relay. The archive keeps `isSuccessful()`, `isLoggingOnly()` and the optional [submission receipt](/analyzing-send-results.html#section-observer-results) separately. The receipt distinguishes accepted, partially accepted, rejected and unknown submissions; an early failure may have none. It still doesn't prove that the email reached Leonie's inbox.
 
@@ -770,30 +777,36 @@ ThreadPoolExecutor observationWorkers = new ThreadPoolExecutor(
     });
 ```
 
-*Give archive writes their own workers and a bounded queue.*
+*Archive updates and job results share these workers and their bounded queue.*
 
-Caller-runs would put slow writes back on sending threads; silent discard would hide missing observations. Ravi passes these workers to the dispatcher as `completionWorkers`, keeping its result writes off sending threads too.
+Ravi passes the same executor to the dispatcher as `completionWorkers`. A send can now need two places in the queue, one for its archive update and timings, another to settle the job. A burst of slow archive updates can delay a job result or fill the last waiting place. Ravi counts rejected tasks and watches for outstanding claims. If the two workloads need independent capacity, he can give job results their own bounded workers, as [RelayDesk does](/case-studies/relaydesk.html#tie-every-result-to-its-sending-attempt).
 
-The attempt insert still precedes submission. Simple Java Mail's `sendMail()` returns the `MailSend<MailSubmissionReceipt>` whose result Ravi handles on those workers:
+Ravi already has the `MailSubmission` returned by `sendArchived`. He uses its `getOutcome()` to update the original job on those workers. That gives him the receipt and any failure together, even if the archive observer couldn’t run.
 
 ```java
-archive.insertAttempt(prepared.email.getId(), job.requestId, prepared.evidence);
-MailSend<MailSubmissionReceipt> send = prepared.mailer.async().sendMail(prepared.email);
-
-send.getCompletion()
-    .handleAsync((receipt, failure) -> {
-        recordResult(job, prepared.email.getId(), receipt, unwrap(failure));
-        return null;
-    }, completionWorkers)
-    .exceptionally(failure -> {
-        reportFailure.accept(unwrap(failure));
-        return null;
-    });
+var recorded = send.getOutcome().<Void>handleAsync((outcome, startFailure) -> {
+    if (startFailure != null) {
+        holdUnresolvedClaim(job, attemptId, null, startFailure);
+    } else {
+        recordResult(job, attemptId, outcome);
+    }
+    return null;
+}, completionWorkers);
+recorded.exceptionally(failure -> {
+    // The executor can reject this task on a sending thread. Even reportFailure can write to SQL.
+    System.getLogger(PolarMeridianDispatcher.class.getName()).log(System.Logger.Level.ERROR,
+            "Could not store the result for attempt " + attemptId + ". Reconcile the claim before sending again.");
+    return null;
+});
 ```
 
 *Sending can finish while its archive and request-result writes wait for a worker.*
 
-A rejected callback or failed write leaves the request unresolved for investigation. Ravi and Noor tune this shared executor against archive and request-update lag.
+Ravi can record a rejection or an acceptance followed by a cleanup failure from the same outcome. Even if SJM couldn’t collect the timings, the receipt still tells him what the relay accepted. If the ID generator fails before an attempt starts, he holds the claim without a receipt. He keeps the future for the write in `recorded` before attaching the warning.
+
+If a database write fails, the storage worker tries to hold the claim. The update checks the owner, claim token and `CLAIMED` state, so even a lost commit acknowledgement can’t turn a completed job into a second send.
+
+What if both workers are busy and their queue is full? The `exceptionally` handler can run on a sending thread. Even Ravi’s usual incident recorder writes to the database, so here he logs just the attempt ID and a request to investigate. The job stays claimed and its charge stands. Noor checks the archive and relay logs before deciding what to do next.
 
 Now Ravi can put EU-B on standby. Inside his [configuration helper](/assets/journal/articles/polar-meridian/examples/PolarMeridianMailers.java), he builds EU-B's Mailer first, then gives the EU-A builder that backup and the same observer.
 
@@ -935,15 +948,16 @@ The [default failover policy](/smtp-connection-failover.html#section-policy) let
 If EU-B takes the message and its reply gets lost, Leonie could already have a confirmation on the way. SJM won't send a second copy through another relay. Ravi holds that order for review. His `recordResult()` only puts it back for another try when the Mailer rejected it because its queue was full.
 
 ```java
-if (failure instanceof MailSendRejectedException
-        && ((MailSendRejectedException) failure).getReason() == QUEUE_FULL) {
+Throwable failure = outcome.getFailure().orElse(null);
+MailSubmissionReceipt receipt = outcome.getSubmissionReceipt().orElse(null);
+if (outcome.getAdmissionRejectionReason() == QUEUE_FULL) {
     limits.releaseUnsent(attemptId);
     outbox.defer(job, clock.instant().plusSeconds(5));
-} else if (failure == null && receipt != null && receipt.getStatus() == ACCEPTED) {
+} else if (outcome.isSuccessfulAndFullyAccepted()) {
     limits.complete(attemptId);
     outbox.markSubmitted(job, receipt);
 } else {
-    outbox.holdForReview(job, failure != null ? failure :
+    outbox.holdForReview(job, attemptId, receipt, failure != null ? failure :
         new IllegalStateException("Submission needs review: " +
             (receipt == null ? "no receipt" : receipt.getStatus())));
 }
@@ -951,7 +965,13 @@ if (failure instanceof MailSendRejectedException
 
 *Only a queue rejection automatically returns the attempted job for another send.*
 
-`QUEUE_FULL` refunds the unused quota. An accepted send counts for twenty-four hours after completion. For partial or [unknown acceptance](/analyzing-send-results.html#section-unknown-acceptance), the charge stays in place while Noor investigates.
+Ravi checks whether the Mailer turned away **this send** at admission. A callback could also have tried to submit another email and run into a full queue. The exception alone would tell him too little to risk sending Leonie another copy.
+
+When admission fails with `QUEUE_FULL`, Ravi refunds the unused quota. An accepted send counts for twenty-four hours after completion. For partial or [unknown acceptance](/analyzing-send-results.html#section-unknown-acceptance), the charge stays in place while Noor investigates.
+
+Suppose the relay accepted Leonie’s confirmation but closing the connection failed. Ravi holds the request and saves its attempt ID and the receipt alongside the failure. Even if the archive observer missed that result, Noor can see `HELD` and `ACCEPTED` together. She can investigate the connection without sending Leonie another confirmation.
+
+That leaves Noor with two archive entries if a deferred job succeeds the next time. Which one should she compare with the relay’s copy? When Ravi marks the job submitted, he saves the receipt’s Message-ID with it. He set that ID when he archived the attempt. Now he can find the exact copy even if the timing observer is still waiting for a worker.
 
 Noor brings EU-A back. Once the thirty-second recheck interval has passed, Ravi places a second test order. This time EU-A accepts the confirmation. The first order still has one attempt ID, one terminal outcome and exactly one copy at EU-B.
 
@@ -990,7 +1010,7 @@ if (!observationWorkers.awaitTermination(30, TimeUnit.SECONDS)) {
 
 *Finish admitted sends before draining the callbacks that record their outcomes.*
 
-Because [closing a Mailer](/sending-and-execution.html#section-mailer-lifecycle) leaves the supplied observation executor open, Ravi waits for that executor to let queued callbacks finish. A failed drain or archive write still needs investigation. If persistence is delegated to another service, its acknowledgement and shutdown belong in this process too.
+Because [closing a Mailer](/sending-and-execution.html#section-mailer-lifecycle) leaves the supplied observation executor open, Ravi waits for that executor to let queued callbacks finish. If a drain times out or is interrupted, Ravi stops the shutdown sequence. A poller may still need a Mailer, and a result worker may still be writing to the database. He checks the unfinished work before trying to close those resources again. If persistence is delegated to another service, its acknowledgement and shutdown belong in this process too.
 
 ## Bringing it all together
 
@@ -1019,7 +1039,7 @@ flowchart TB
     dispatcher <-->|3. check + compose| preparation
     preparation ~~~ limits
     dispatcher -->|5. quota check| limits
-    dispatcher -->|4. rehearse / 8. submit| sjm
+    dispatcher -->|4. reserve bulk place + rehearse / 8. submit| sjm
     sjm -.->|10. completion callbacks| results
     limits <-->|6. shared counters| storage
     results -->|11. results + quota updates| storage

@@ -1,3 +1,4 @@
+import org.simplejavamail.api.mailer.config.AsyncExecutionConfig;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.SimpleJavaMail;
@@ -13,12 +14,14 @@ import org.simplejavamail.api.mailer.SmtpConnectionReport;
 import org.simplejavamail.api.mailer.SmtpServerResponse;
 import org.simplejavamail.converter.EmailConverter;
 import org.simplejavamail.api.mailer.MailSendOutcome;
-import org.simplejavamail.api.mailer.MailSend;
+import org.simplejavamail.api.mailer.MailSendHandlers;
+import org.simplejavamail.api.integration.MailJobPreparationException;
 import org.simplejavamail.api.mailer.MailSubmissionReceipt;
 import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.config.ConfigLoader;
 import org.simplejavamail.mailer.internal.MailSendOutcomeImpl;
 import org.simplejavamail.mailer.internal.MailSubmissionReceiptImpl;
+import org.simplejavamail.mailer.internal.MailSubmissionImpl;
 
 import java.time.Instant;
 import java.time.Duration;
@@ -29,9 +32,15 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.simplejavamail.api.mailer.MailRetryDisposition.*;
 import static org.simplejavamail.api.mailer.MailRecipientDisposition.*;
@@ -99,17 +108,32 @@ public final class RelayDeskMailExamplesTest {
             MailSendOutcome outcome = MailSendOutcomeImpl.builder().initialMessageId(first.getId()).effectiveMessageId(receipt.getEmailId())
                 .requestedAt(now).readyAt(now).startedAt(now).completedAt(now).successful(accepted).submissionReceipt(receipt)
                 .failure(accepted ? null : new IllegalStateException("Synthetic " + status)).build();
-            assertRecordedUnchanged(first.getId(), outcome);
+            check(outcome.isSuccessfulAndFullyAccepted() == accepted, "Hold every result except a clean SMTP acceptance");
+            MailSendOutcome completed = MailSendOutcomeImpl.builder().requestedAt(now).completedAt(now)
+                    .successful(true).submissionReceipt(receipt).build();
+            check(completed.isSuccessfulAndFullyAccepted() == accepted, "Check the receipt even for a normal completion");
+            MailSendOutcome failed = MailSendOutcomeImpl.builder().requestedAt(now).completedAt(now)
+                    .failure(new IllegalStateException("Cleanup failed")).submissionReceipt(receipt).build();
+            check(!failed.isSuccessfulAndFullyAccepted(), "A failed operation needs investigation even after SMTP acceptance");
         }
 
         MailSendOutcome preparationFailure = MailSendOutcomeImpl.builder().initialMessageId(first.getId())
             .requestedAt(now).completedAt(now).failure(new IllegalArgumentException("Synthetic preparation failure")).build();
-        assertRecordedUnchanged(first.getId(), preparationFailure);
+        check(!preparationFailure.isSuccessfulAndFullyAccepted(), "A failure without a receipt needs review");
         check(preparationFailure.getStartedAt() == null, "A pre-send failure has no start timestamp");
         Feedback noReceiptFeedback = new Feedback();
         RelayDeskMailExamples.presentOutcome(preparationFailure, noReceiptFeedback);
         check(noReceiptFeedback.updates == 0, "No receipt does not invent submission facts for the ticket");
-        submissionTests(first);
+        ExecutorService storage = Executors.newSingleThreadExecutor(task -> new Thread(task, "reply-store"));
+        try {
+            acceptedReplyWithoutTimings(first, storage);
+            submissionTests(mail, first, storage);
+            failedIdOrResultWriteHoldsExactlyOneJob(mail, first, storage);
+        } finally {
+            storage.shutdown();
+            check(storage.awaitTermination(5, TimeUnit.SECONDS), "All ticket updates finished");
+        }
+        storageRejectionLeavesTheTicketAlone(mail, first);
         protectionTests(mail, Path.of(args[0]));
         receiptTests();
         probeTests();
@@ -241,22 +265,130 @@ public final class RelayDeskMailExamplesTest {
         return new MailRecipientResult(address, address, disposition, true, new SmtpServerResponse(code, null));
     }
 
-    private static void submissionTests(Email reply) {
-        MailSend<MailSubmissionReceipt> handle = new MailSend<>(new CompletableFuture<>(), () -> {});
-        Mailer.Async async = (Mailer.Async) Proxy.newProxyInstance(Mailer.class.getClassLoader(),
-                new Class<?>[]{Mailer.Async.class}, (proxy, method, args) -> {
-                    check(method.getName().equals("sendMail") && args.length == 1 && args[0] == reply,
-                            "Submit the prepared reply unchanged through SJM's async API");
-                    return handle;
-                });
-        Mailer mailer = (Mailer) Proxy.newProxyInstance(Mailer.class.getClassLoader(), new Class<?>[]{Mailer.class},
-                (proxy, method, args) -> {
-                    if (method.getName().equals("async")) return async;
-                    throw new AssertionError("Unexpected call: " + method.getName());
-                });
-        check(RelayDeskMailExamples.submitReply(mailer, reply) == handle,
-                "Return SJM's send handle without blocking or creating another attempt");
-        check(!handle.getCompletion().isDone(), "Submitting does not wait for the send result");
+    private static void acceptedReplyWithoutTimings(Email reply, ExecutorService storage) throws Exception {
+        var accepted = MailSubmissionReceiptImpl.builder().emailId(reply.getId()).submittedAt(Instant.now())
+                .status(MailSubmissionStatus.ACCEPTED).recipientResults(List.of()).retryDisposition(DO_NOT_RETRY).build();
+        var snapshot = new MailSubmissionImpl.Snapshot();
+        var cleanup = new IllegalStateException("Cleanup failed");
+        snapshot.record(MailSendOutcomeImpl.builder().requestedAt(Instant.EPOCH).completedAt(Instant.now())
+                .submissionReceipt(accepted).failure(cleanup).build());
+        var send = new MailSubmissionImpl(CompletableFuture.failedFuture(cleanup), () -> { }, snapshot);
+        var recorded = new CompletableFuture<MailSendOutcome>();
+        RelayDeskMailExamples.dispatchNextReply(email -> send, () -> Optional.of("KD-1046"), job -> reply, storage,
+                (job, outcome) -> {
+                    check("reply-store".equals(Thread.currentThread().getName()), "Update the ticket on a storage worker");
+                    recorded.complete(outcome);
+                }, (job, receipt, observation, failure) -> recorded.completeExceptionally(failure));
+        var outcome = recorded.get(5, TimeUnit.SECONDS);
+        check(outcome.getDiagnostics().isEmpty() && outcome.getSubmissionReceipt().orElseThrow() == accepted
+                && outcome.getFailure().orElseThrow() == cleanup, "The ticket keeps the receipt when cleanup fails");
+    }
+
+    private static void submissionTests(SimpleJavaMail mail, Email reply, ExecutorService storage) throws Exception {
+        CompletableFuture<MailSendOutcome> recorded = new CompletableFuture<>();
+        AtomicInteger rejectedObservations = new AtomicInteger();
+        LinkedBlockingQueue<Runnable> callbacks = new LinkedBlockingQueue<>();
+        List<String> held = new ArrayList<>();
+        List<String> ready = new ArrayList<>();
+        var replies = mail.integration().preparer((String id) -> {
+            if (id.equals("KD-1042")) {
+                throw new IllegalStateException("Partner key missing");
+            }
+            return reply;
+        });
+
+        // Exercise the same grant and helper offline. The Docker case uses the customer's actual SMTP pool.
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true)
+                .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withThreadPoolSize(1).withQueueCapacity(0).build())
+                .withSendHandlers(MailSendHandlers.builder().withResultObserver(
+                        outcome -> { throw new AssertionError("Rejected monitoring task ran"); },
+                        task -> {
+                            rejectedObservations.incrementAndGet();
+                            throw new RejectedExecutionException("Monitoring queue full");
+                        }).build()).buildMailer();
+             var registration = mailer.capacity().listener().withExecutor(callbacks::add)
+                     .onAdmissionGranted(grant -> RelayDeskMailExamples.dispatchNextReply(grant,
+                             () -> ready.isEmpty() ? Optional.empty() : Optional.of(ready.remove(0)), replies, storage,
+                             (job, outcome) -> {
+                                 check(job.equals("KD-1043"), "Correlate the outcome with the original claim");
+                                 check(Thread.currentThread().getName().equals("reply-store"), "Database work belongs on the storage executor");
+                                 recorded.complete(outcome);
+                             }, (job, receipt, observation, failure) -> {
+                                 check(receipt == null && observation == null, "A preparation failure has no submission result");
+                                 check(failure instanceof MailJobPreparationException, "Keep preparation failures distinct from submission results");
+                                 held.add(job);
+                             })).registerPaused()) {
+            registration.wakeUp();
+            check(callbacks.isEmpty(), "Publish the listener before allowing any claims");
+            registration.resume();
+            runNextCallback(callbacks);
+            check(mailer.capacity().hasAsyncCapacity() && !recorded.isDone(), "An empty outbox gives the place back");
+
+            ready.add("KD-1042");
+            ready.add("KD-1043");
+            registration.wakeUp();
+            runNextCallback(callbacks);
+            check(held.equals(List.of("KD-1042")) && !recorded.isDone() && mailer.capacity().hasAsyncCapacity(),
+                    "A failed composition holds only its own job and releases the place");
+            runNextCallback(callbacks);
+            MailSendOutcome outcome = recorded.get(5, TimeUnit.SECONDS);
+            check(outcome.getInitialMessageId().equals(reply.getId()) && rejectedObservations.get() == 1,
+                    "The returned submission keeps the original attempt ID even if monitoring rejects the callback");
+            check(outcome.isSuccessful() && outcome.isLoggingOnly() && !outcome.isSuccessfulAndFullyAccepted(),
+                    "Logging-only success is held for review");
+            check(ready.isEmpty() && held.equals(List.of("KD-1042")), "Continue with the next job without claiming the failed one again");
+        }
+    }
+
+    private static void failedIdOrResultWriteHoldsExactlyOneJob(SimpleJavaMail mail, Email reply, ExecutorService storage) throws Exception {
+        for (boolean failBeforeSend : new boolean[]{true, false}) {
+            IllegalStateException injected = new IllegalStateException(failBeforeSend ? "ID generator failed" : "Write failed");
+            AtomicInteger preparations = new AtomicInteger();
+            AtomicInteger writes = new AtomicInteger();
+            AtomicInteger holds = new AtomicInteger();
+            CompletableFuture<Throwable> held = new CompletableFuture<>();
+            var builder = mail.mailerBuilder().withTransportModeLoggingOnly(true)
+                    .withAsyncExecutionConfig(AsyncExecutionConfig.builder().withThreadPoolSize(1).withQueueCapacity(0).build());
+            if (failBeforeSend) {
+                builder.withSendIdGenerator(() -> { throw injected; });
+            }
+            try (Mailer mailer = builder.buildMailer();
+                 var grant = mailer.async().sendReservation().reserveIfAvailable().orElseThrow()) {
+                RelayDeskMailExamples.dispatchNextReply(grant, () -> Optional.of("KD-1044"),
+                        mail.integration().preparer(id -> { preparations.incrementAndGet(); return reply; }), storage,
+                        (id, outcome) -> { writes.incrementAndGet(); throw injected; },
+                        (id, receipt, observation, failure) -> {
+                            check(id.equals("KD-1044"), "Hold only the claimed attempt");
+                            check(failBeforeSend ? receipt == null && observation == null : observation != null && reply.getId().equals(receipt.getEmailId()),
+                                    "Keep the original outcome with the hold when a write fails");
+                            holds.incrementAndGet();
+                            held.complete(failure);
+                        });
+                check(held.get(5, TimeUnit.SECONDS) == injected, "Retain the original reason for reconciliation");
+            }
+            check(preparations.get() == 1 && holds.get() == 1 && writes.get() == (failBeforeSend ? 0 : 1),
+                    "Never retry a send or write merely because its result is missing");
+        }
+    }
+
+    private static void storageRejectionLeavesTheTicketAlone(SimpleJavaMail mail, Email reply) throws Exception {
+        AtomicInteger writes = new AtomicInteger();
+        AtomicInteger rejections = new AtomicInteger();
+        try (Mailer mailer = mail.mailerBuilder().withTransportModeLoggingOnly(true).buildMailer();
+             var grant = mailer.async().sendReservation().reserveIfAvailable().orElseThrow()) {
+            RelayDeskMailExamples.dispatchNextReply(grant, () -> Optional.of("KD-1045"),
+                    mail.integration().preparer(id -> reply), task -> {
+                        rejections.incrementAndGet();
+                        throw new RejectedExecutionException("Storage queue full");
+                    }, (id, outcome) -> writes.incrementAndGet(), (id, receipt, observation, error) -> writes.incrementAndGet());
+        }
+        check(rejections.get() == 1 && writes.get() == 0, "A rejected write leaves the claim for reconciliation");
+    }
+
+    private static void runNextCallback(LinkedBlockingQueue<Runnable> callbacks) throws InterruptedException {
+        Runnable next = callbacks.poll(5, TimeUnit.SECONDS);
+        check(next != null, "Expected an admission grant");
+        next.run();
     }
 
     private static void probeTests() {
@@ -297,17 +429,6 @@ public final class RelayDeskMailExamplesTest {
             .withRecipients(mail.recipientBuilder().withAddress("shopper@recipient.invalid").withType(jakarta.mail.Message.RecipientType.TO).build())
             .withSubject("Re: Your parcel")
             .withPlainText("Your parcel is waiting at the collection point."), conversation, attempt);
-    }
-
-    private static void assertRecordedUnchanged(String expectedId, MailSendOutcome outcome) {
-        AtomicReference<String> storedId = new AtomicReference<>();
-        AtomicReference<MailSendOutcome> storedOutcome = new AtomicReference<>();
-        RelayDeskMailExamples.observerFor((id, result) -> {
-            storedId.set(id);
-            storedOutcome.set(result);
-        }).onMailSendCompleted(outcome);
-        check(expectedId.equals(storedId.get()), "Correlate with the initial, not effective, Message-ID");
-        check(outcome == storedOutcome.get(), "Preserve the complete outcome for the application to interpret");
     }
 
     private static void check(boolean condition, String description) {

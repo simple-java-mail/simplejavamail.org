@@ -15,7 +15,17 @@ mermaid: true
 
 ## Start here
 
-Download and extract the [complete Simple Java Mail sources](https://github.com/bbottema/simple-java-mail/archive/refs/heads/codex/10.0.0.zip), or use your existing [matching source checkout](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0). Open a terminal in the directory containing `pom.xml` and `tools/`.
+This Docker build needs both the Java library and the case-study helpers. Choose one way to get them.
+
+- **Download two ZIPs.** Extract the [complete Simple Java Mail sources](https://github.com/bbottema/simple-java-mail/archive/refs/heads/codex/10.0.0.zip). Open the directory containing `pom.xml` and `tools/`. Extract the [examples ZIP](/assets/guides/integration-patterns/strategic-patterns.zip) into that same directory, merging the folders. It supplies the helpers under `simplejavamail.org/` that GitHub leaves out of its archive.
+- **Use Git.** Clone with the website submodule and enter the checkout.
+
+```text code-small
+git clone --recurse-submodules --branch codex/10.0.0 https://github.com/bbottema/simple-java-mail.git
+cd simple-java-mail
+```
+
+Already have the [matching checkout](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0)? From its root, run `git submodule update --init --recursive` to fetch the matching website sources.
 
 You'll need Docker Engine or Docker Desktop with Linux containers and Compose 2.24.4 or newer. Set aside several GB of disk space and at least 4 GB of Docker memory, with more room for brokers and workflow engines. Docker runs the JDK, Maven and the services for each demo. The local examples use synthetic data and run without a real mail account.
 
@@ -42,7 +52,9 @@ You need to send protected documents to partners, keep a record of what was subm
 
 ## Where SJM fits
 
-Each SQS job points to a document in S3. A long-running Fargate worker claims the job in DynamoDB, uses SJM to sign and encrypt the mail, saves the finalized message and submits it through SES SMTP. Reusing the Mailer lets the worker keep its connection pool between jobs.
+Each SQS job points to a document in S3. A long-running Fargate worker claims the job in DynamoDB, then uses [`finalizeForQueue`](/integration-toolbox.html#section-finalize-for-queue) to sign and encrypt the email once. It archives the bytes from that exact Email in S3 and sends it through SES SMTP. Reusing the Mailer lets the worker keep its connection pool between jobs.
+
+Look for both `status` and `smtpStatus` in DynamoDB. When `outcome.isSuccessfulAndFullyAccepted()` returns true, the worker stores `SUBMITTED` and `ACCEPTED`. If cleanup failed after acceptance, the worker would hold the job for review and keep the acceptance evidence.
 
 ```mermaid
 flowchart LR
@@ -97,6 +109,8 @@ The run creates a task security group with no inbound access, an ECR repository,
 </details>
 
 ## Source and cleanup
+
+When you stop the worker, a poller may still need to save a result or acknowledge a queue item. After local HTTP requests finish, the worker waits up to 30 seconds for the pollers before closing the Mailer and AWS clients. If the wait times out or the caller is interrupted while stopping HTTP or waiting for the pollers, the clients stay open. In a running application you can call `close()` again once the pollers finish. After a forced stop, check the stored claim and SMTP evidence before retrying a job.
 
 [Download the sources and cloud scripts](/assets/guides/integration-patterns/strategic-patterns.zip). The [AWS source README](https://github.com/bbottema/simple-java-mail/tree/codex/10.0.0/tools/integration-patterns/aws-correspondence) has the full commands, prerequisites and checks that keep changes specific to your deployment.
 
