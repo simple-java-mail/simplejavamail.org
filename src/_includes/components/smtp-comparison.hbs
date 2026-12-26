@@ -52,7 +52,8 @@
 
 <section class="world-section" aria-labelledby="coverage">
   <h2 id="coverage">Coverage at a glance</h2>
-  <p>Each fraction shows confirmed checks out of those assessed. The stars show the same proportion on a three-star scale. Select a score to see which tasks it covers.</p>
+  <p>Each fraction shows how many checks a stack meets. The stars show the same proportion on a three-star scale.
+    Select a score to see the evidence, or compare <a href="#pipelining">how SMTP clients group commands</a>.</p>
   <p>{{selectionNote}}</p>
   <table class="world-table world-scores" aria-labelledby="coverage">
     <thead><tr><th scope="col">Library</th>{{#each spokes}}<th scope="col">{{short}}</th>{{/each}}</tr></thead>
@@ -104,22 +105,43 @@
         </tbody>
       </table>
       {{#if pipelineLibraries}}
-        <h3 id="pipelining">Which commands share a round trip?</h3>
-        <p class="world-context">One SMTP check covers negotiated envelope PIPELINING. The command paths below show where each client waits for replies and whether it also groups DATA. Clients that group DATA still wait for the relay’s 354 reply before sending content.</p>
+        <h3 id="pipelining">Where does the client wait for the relay?</h3>
+        <p class="world-context">Suppose you send a large invoice to two people. A sequential client waits for three
+          envelope replies in turn. PIPELINING lets it send MAIL FROM and both RCPT TO commands together.
+          Some clients include DATA in that group. They still wait for the relay’s 354 reply before uploading.</p>
+        <p class="world-context">With CHUNKING the client can use BDAT instead of DATA. It can send the whole message
+          in one final chunk, wait after each chunk or send several chunks while replies are coming back.
+          BINARYMIME lets it send an unencoded binary body. Only envelope PIPELINING and BINARYMIME earn points here.</p>
         <table class="world-table world-protocol" aria-labelledby="pipelining">
-          <thead><tr><th scope="col">Library</th><th scope="col">PIPELINING behavior</th></tr></thead>
-          <tbody>
-            {{#each pipelineLibraries}}
-              <tr data-library="{{id}}">
-                <th scope="row">{{name}}{{#if ecosystemLabel}} <small>{{ecosystemLabel}}</small>{{/if}}</th>
-                <td><p>{{{markdownInline pipeline.text html=false}}}</p><div class="world-sources">
-                  <a href="{{pipeline.source}}">{{#if pipeline.label}}{{pipeline.label}}{{else}}{{shortName}} command handling{{/if}}</a>
-                  {{#each pipeline.references}}<a href="{{this.url}}">{{label}}</a>{{/each}}
-                </div></td>
+          <thead><tr><th scope="col">Library</th>{{#each commandColumns}}<th scope="col">{{this}}</th>{{/each}}</tr></thead>
+          {{#each pipelineLibraries}}
+            <tbody data-library="{{id}}">
+              <tr>
+                <th scope="rowgroup">{{name}}{{#if ecosystemLabel}} <small>{{ecosystemLabel}}</small>{{/if}}</th>
+                {{#each commands}}
+                  <td><span class="world-mobile-label" aria-hidden="true">{{label}}</span>
+                    <span class="world-protocol-value{{#if (eq value "Yes")}} is-supported{{/if}}">{{value}}</span></td>
+                {{/each}}
               </tr>
-            {{/each}}
-          </tbody>
+              <tr class="world-protocol-detail">
+                <td colspan="6"><span class="visually-hidden">{{name}}. </span>{{{markdownInline pipeline.text html=false}}}
+                  <div class="world-sources">
+                    <a href="{{pipeline.source}}">{{#if pipeline.label}}{{pipeline.label}}{{else}}{{shortName}} command handling{{/if}}</a>
+                    {{#each pipeline.references}}<a href="{{this.url}}">{{label}}</a>{{/each}}
+                    {{#if transfer.source}}<a href="{{transfer.source}}">{{#if transfer.label}}{{transfer.label}}{{else}}BDAT handling{{/if}}</a>{{/if}}
+                    <a href="{{evidence.binaryMime.source}}">{{evidence.binaryMime.component}}</a>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          {{/each}}
         </table>
+        <p class="world-context">With CHUNKING available, set a positive chunk size to use BDAT in SJM or Angus.
+          If PIPELINING is also enabled and supported on that connection, up to 16 non-final chunks or 1 MiB
+          can be in flight, whichever limit comes first. Chunks larger than 512 KiB travel sequentially.
+          Angus checks every earlier reply before sending BDAT LAST.
+          <a href="https://www.rfc-editor.org/rfc/rfc2920.html#section-3.1">Envelope grouping</a> ·
+          <a href="https://www.rfc-editor.org/rfc/rfc3030.html#section-2">Chunked and binary transfer</a></p>
       {{/if}}
     </details>
   {{/each}}

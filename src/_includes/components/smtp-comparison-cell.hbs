@@ -5,5 +5,5 @@
 <p>{{{markdownInline evidence.explanation html=false}}}</p>
 <div class="world-sources">
   <a class="world-check-source" href="{{evidence.source}}">{{evidence.component}}</a>
-  {{#each evidence.references}}<a class="world-check-source" href="{{this.url}}">{{label}}</a>{{/each}}
+  {{#each evidence.references}}<a class="world-check-source" href="{{pageLink this.url @root.page.url}}">{{label}}</a>{{/each}}
 </div>

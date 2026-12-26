@@ -208,7 +208,7 @@ When my next patch went through in under two days, I felt ready to open the [lar
 ### What landed in Angus
 
 - **Envelope PIPELINING.** The big one. Angus checks the replies to each group of envelope commands before uploading the message, with sequential sending as the fallback.
-- **CHUNKING.** Angus preserves leading dots in message lines sent with BDAT. [#210](https://github.com/eclipse-ee4j/angus-mail/pull/210)
+- **CHUNKING.** Angus preserves leading dots in message lines sent with BDAT. With PIPELINING and CHUNKING available, it can also send the next few chunks while the replies are coming back. It checks them all before sending the last chunk. [#210](https://github.com/eclipse-ee4j/angus-mail/pull/210) and [#266](https://github.com/eclipse-ee4j/angus-mail/pull/266)
 - **SMTP capabilities.** I stopped Angus from carrying capabilities over from an earlier conversation. [#218](https://github.com/eclipse-ee4j/angus-mail/pull/218)
 - **Proxies and TLS.** Separate socket factories let me combine a custom connection with custom TLS settings. [#228](https://github.com/eclipse-ee4j/angus-mail/pull/228)
 - **Failover.** A rejection from a custom hostname check has a distinct exception type, so SJM can apply the caller's failover policy. [#236](https://github.com/eclipse-ee4j/angus-mail/pull/236)
@@ -241,6 +241,8 @@ block-beta
 ## After the explosion
 
 I went back over the comparison and came away thinking version 10 could stand alongside the libraries that raised my expectations.
+
+I’d started out wondering how to tell an application it could fetch another invoice. That question ended up getting a whole spoke of its own, *Dispatch*. And after all that work on authenticated SOCKS, I scored exactly the same on *Network*. I could already get through the proxy in version 9. Simple Java Mail just had to start a little proxy server of its own to do it.
 
 {{> components/journal-capability-growth smtpComparison.growth}}
 

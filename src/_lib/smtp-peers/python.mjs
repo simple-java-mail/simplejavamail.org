@@ -1,4 +1,4 @@
-import { provided, external, optIn } from "./evidence.mjs";
+import { provided, external, optIn, dataOnly } from "./evidence.mjs";
 
 const docs = "https://docs.python.org/3.15/library/";
 const smtp = docs + "smtplib.html";
@@ -26,6 +26,7 @@ export default {
       ],
     },
   ],
+  transfer: dataOnly,
   pipeline: {
     status: "external",
     text: "CPython’s sendmail() waits for the MAIL reply and each RCPT reply before issuing the next command, including when the relay advertises PIPELINING.",
@@ -46,6 +47,12 @@ export default {
     smime: external("External CMS encryption", "An external crypto component can encrypt the prepared message for the recipient certificate and emit an S/MIME envelope for smtplib.", "https://cryptography.io/en/stable/hazmat/primitives/asymmetric/serialization/#cryptography.hazmat.primitives.serialization.pkcs7.PKCS7EnvelopeBuilder"),
     reuse: provided("smtplib.SMTP", "Call `login()` once and submit successive messages through the same SMTP object until `quit()` closes the session.", smtp + "#smtplib.SMTP"),
     rate: external("Application sending loop", "The caller spaces `send_message()` calls and shares any allowance across its workers.", smtp + "#smtplib.SMTP.send_message"),
+    connectionLimit: external("smtplib.SMTP", "Use an application pool to limit how many sessions are open at once.", smtp + "#smtplib.SMTP"),
+    beforeClaim: external("smtplib.sendmail", "The application secures a worker before preparing a message for sendmail.", smtp + "#smtplib.SMTP.sendmail"),
+    shareTurns: external("smtplib interface", "The calling worker chooses the queue and claims the job.", smtp + "#smtplib.SMTP"),
+    httpProxy: external("smtplib connection", "Source binding selects a local address. The caller must provide an HTTP tunnel separately.", smtp + "#smtplib.SMTP"),
+    socksAuth: external("smtplib connection", "The standard connection options leave SOCKS5 authentication to the application.", source + "#L311-L348"),
+    customRoute: external("smtplib socket creation", "The connection helper `_get_socket` is private. The public SMTP constructor takes a host and port.", source + "#L311-L348"),
     capacity: external("Application worker pool", "Each SMTP object represents a connection. The application coordinates its pool and wakes the next producer when a worker is free.", smtp + "#smtplib.SMTP"),
     refused: provided("smtplib", "On partial success, `sendmail()` returns the refused recipients with their SMTP codes and reply text. If every address is refused it raises `SMTPRecipientsRefused`.", smtp + "#smtplib.SMTP.sendmail"),
     uncertain: external("smtplib reply handling", "EOF while waiting for the final DATA reply raises `SMTPServerDisconnected`. The application records the uncertainty and decides whether to resend.", source + "#L387-L411"),

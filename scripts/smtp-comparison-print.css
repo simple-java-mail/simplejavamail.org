@@ -36,16 +36,22 @@ th { background: #e5f0ef; color: #132d34; }
 tbody tr:nth-child(even) { background: #f5f8f7; }
 * { print-color-adjust: exact; }
 
-#comparison-method th, #comparison-method td { padding-block: 0.9mm; }
+#comparison-method table { font-size: 8.5pt; }
+#comparison-method th, #comparison-method td { padding: 0.7mm 1mm; }
+#comparison-method tr > :nth-child(n+3) { text-align: center; white-space: nowrap; }
+#smtp-commands tr > :not(:first-child) { text-align: center; }
+#smtp-commands th, #smtp-commands td { padding-block: 0.9mm; }
 
 [data-profile] { font-size: 8.5pt; line-height: 1.2; }
 [data-profile] h2 { margin-bottom: 1.5mm; font-size: 21pt; }
 [data-profile] p { margin-bottom: 1.5mm; }
-[data-profile] h3 { margin: 1.2mm 0 0.7mm; font-size: 10.5pt; }
-[data-profile] table { margin-bottom: 1mm; font-size: 8.3pt; }
-[data-profile] th, [data-profile] td { padding-block: 0.35mm; }
-[data-profile] td:first-child { width: 23%; }
-[data-profile] td:nth-child(2) { width: 12%; }
+[data-profile] h2 a { color: inherit; text-decoration: none; }
+[data-profile] table { table-layout: fixed; margin-bottom: 1mm; font-size: 8.3pt; }
+[data-profile] th, [data-profile] td { padding-block: 0.55mm; }
+[data-profile] thead th { background: #193d46; color: white; padding-block: 1mm; }
+[data-profile] tbody th { font-size: 10.5pt; break-after: avoid; }
+[data-profile] thead th:first-child { width: 23%; }
+[data-profile] thead th:nth-child(2) { width: 12%; }
 [data-profile] .sources { color: #47626b; }
 
 .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2mm; margin-top: 2mm; }
@@ -53,13 +59,15 @@ figure { margin: 0; padding: 2mm 3mm; background: #f5f8f7; break-inside: avoid; 
 figure h3 { margin: 0; }
 figure svg { display: block; width: auto; height: 54mm; margin: 0 auto; overflow: visible; }
 .charts--2 svg { height: 78mm; }
+.charts--3 figure:last-child { grid-column: 1 / -1; width: calc(50% - 7mm); justify-self: center; }
 figcaption { font-size: 8pt; color: #47626b; }
-.growth-changes { display: flex; flex-wrap: wrap; gap: 1mm 3mm; }
 .legend { display: flex; flex-wrap: wrap; gap: 4mm; font-size: 8.5pt; }
 .legend span { border-top: 2px solid #00666a; }
 .legend span + span { border-top: 2px dashed #944620; }
 .grid { fill: none; stroke: #bacbcc; stroke-width: 0.8; }
 .trace { fill: none; stroke-width: 2.1; stroke-linejoin: round; }
+.competitors { stroke-width: 4.5; stroke-dasharray: 6 3; stroke-linejoin: round; }
+.legend + figcaption { margin-top: 2mm; }
 .series-0 { stroke: #00666a; }
 .series-1 { stroke: #944620; }
 .trace.series-1 { stroke-dasharray: 4 3; }

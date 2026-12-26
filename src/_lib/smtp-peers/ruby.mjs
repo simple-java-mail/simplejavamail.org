@@ -1,9 +1,11 @@
-import { provided, external, open } from "./evidence.mjs";
+import { provided, external, open, dataOnly } from "./evidence.mjs";
 
 const smtp = "https://github.com/ruby/net-smtp/blob/v0.5.2/lib/net/smtp.rb";
 const mail = "https://github.com/mikel/mail/blob/2.9.1/";
 const rails = "https://github.com/rails/rails/blob/v8.1.4.1/actionmailer/lib/action_mailer/";
 const solidQueue = "https://github.com/rails/solid_queue/tree/v1.7.2";
+
+const queueSource = "https://github.com/rails/solid_queue/blob/v1.7.2/";
 
 export default {
   id: "ruby",
@@ -32,6 +34,7 @@ export default {
       ],
     },
   ],
+  transfer: dataOnly,
   pipeline: {
     status: "external",
     text: "net-smtp 0.5.2 writes each MAIL FROM and RCPT TO command and reads its reply before issuing the next. The send path stays sequential when the relay advertises PIPELINING.",
@@ -52,6 +55,16 @@ export default {
     smime: external("Ruby OpenSSL", "Application code can encrypt content for the recipient certificate with PKCS7 and package the resulting S/MIME message for delivery.", "https://docs.ruby-lang.org/en/master/OpenSSL/PKCS7.html"),
     reuse: provided("Mail SMTPConnection", "Pass an already authenticated Net::SMTP session to the smtp_connection delivery method and reuse it across sends. The application owns the session.", mail + "lib/mail/network/delivery_methods/smtp_connection.rb"),
     rate: external("Action Mailer SMTP adapter", "Set a messages-per-period policy in the dispatcher or relay. The standard adapter’s settings cover the connection and authentication.", mail + "lib/mail/network/delivery_methods/smtp.rb#L83-L112"),
+    connectionLimit: external("Mail SMTPConnection", "The application supplies the open session. Solid Queue limits jobs independently of the number of open SMTP connections.", mail + "lib/mail/network/delivery_methods/smtp_connection.rb#L7-L45"),
+    beforeClaim: provided("Solid Queue worker", "With `deliver_later`, a worker limits database claims to available threads or fibers before the mailer action runs.", queueSource + "lib/solid_queue/worker.rb#L35-L49", [
+      { label: "Action Mailer", url: rails + "message_delivery.rb#L81-L106" },
+    ]),
+    shareTurns: provided("Solid Queue priority", "Let one worker poll several queues in a chosen order. A constantly busy first queue can delay later ones.", queueSource + "README.md#L310-L318"),
+    httpProxy: external("net-smtp connection", "The SMTP client opens a TCP socket. An HTTP tunnel needs separate setup.", smtp + "#L656-L685"),
+    socksAuth: external("net-smtp connection", "The SMTP adapter leaves SOCKS5 authentication to the application.", smtp + "#L656-L685"),
+    customRoute: external("Mail SMTPConnection", "Mail accepts an existing SMTP session. The underlying net-smtp socket factory is private.", mail + "lib/mail/network/delivery_methods/smtp_connection.rb#L7-L45", [
+      { label: "Socket creation", url: smtp + "#L656-L685" },
+    ]),
     capacity: external("Mail SMTPConnection", "The adapter accepts a session supplied by the caller. A worker that manages a pool must signal when it returns a session.", mail + "lib/mail/network/delivery_methods/smtp_connection.rb"),
     refused: external("net-smtp recipient exchange", "The standard send checks each RCPT reply and stops at the first refusal, before DATA. Continuing for a subset requires a different submission loop.", smtp + "#L909-L931"),
     uncertain: open("net-smtp final reply", "The DATA operation flushes the body and reads the final response. A typed acceptance-unknown outcome for a disconnect during that read is unverified.", smtp + "#L955-L979"),

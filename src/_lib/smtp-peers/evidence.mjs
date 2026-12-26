@@ -18,3 +18,7 @@ export function open(component, explanation, source, references = []) {
 export function pipelineEvidence({ status, label = "SMTP command path", text, source, references }) {
   return { provided, external, open }[status](label, text, source, references);
 }
+
+// These describe the transfer path. Only the envelope and binary-body checks earn SMTP points.
+export const dataOnly = { groupsData: false, chunking: false, pipelinesChunks: false };
+export const sequentialBdat = { groupsData: false, chunking: true, pipelinesChunks: false };

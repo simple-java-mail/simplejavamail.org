@@ -1,4 +1,4 @@
-import { provided, external, open } from "./evidence.mjs";
+import { provided, external, open, dataOnly } from "./evidence.mjs";
 
 const source = "https://github.com/wneessen/go-mail/blob/v0.8.2/";
 const api = "https://pkg.go.dev/github.com/wneessen/go-mail@v0.8.2";
@@ -8,6 +8,7 @@ const finalReply = source + "client.go#L1790-L1815";
 export default {
   id: "go-mail", name: "go-mail", shortName: "go-mail", ecosystem: "Go", version: "0.8.2",
   release: "https://github.com/wneessen/go-mail/releases/tag/v0.8.2",
+  transfer: dataOnly,
   pipeline: { status: "external", text: "The SMTP client waits for the reply to each MAIL and RCPT command before issuing the next. The send path uses sequential envelope commands.", source: source + "smtp/smtp.go#L223-L246" },
   headline: "A quotation for the buyer and the warehouse",
   situations: [
@@ -43,6 +44,14 @@ export default {
     smime: external("go-mail S/MIME signing", "The built-in S/MIME implementation signs with RSA or ECDSA. Encrypting the message for a recipient certificate requires a separate CMS encryption step.", source + "smime.go#L25-L39"),
     reuse: provided("go-mail Client", "Dial and authenticate once, then call `Send` repeatedly on that client. It serializes sends on the reused session.", source + "client.go#L1433-L1457"),
     rate: external("Application sender", "The client sends the supplied batch in a loop. A worker can take a rate-limiter token before each message.", source + "client.go#L1488-L1504"),
+    connectionLimit: external("go-mail client", "One client serializes sends on its connection. The caller limits the number of clients.", source + "client.go#L1433-L1474"),
+    beforeClaim: external("go-mail Send", "Arrange a worker before claiming a job. Send receives the messages after preparation.", source + "client.go#L1449-L1475"),
+    shareTurns: external("go-mail Send", "The caller selects jobs from its queues and passes messages to the client.", api + "#Client.Send"),
+    httpProxy: external("go-mail dialer", "A custom dialer must establish the HTTP tunnel.", source + "client.go#L775-L795"),
+    socksAuth: external("go-mail dialer", "A custom dialer can negotiate SOCKS5 on behalf of the application.", source + "client.go#L775-L795"),
+    customRoute: provided("go-mail dial hook", "Use `WithDialContextFunc` to supply a connection and let the client negotiate STARTTLS.", source + "client.go#L1215-L1297", [
+      { label: "TLS upgrade", url: source + "client.go#L1900-L1921" },
+    ]),
     capacity: external("Application worker", "`Send` serializes access to a client. A dispatcher that owns several clients can signal when one is available.", source + "client.go#L1449-L1457"),
     refused: external("go-mail recipient handling", "The client records RCPT failures, issues RSET and skips DATA for the whole envelope. The application can start a separate submission for the remaining recipients.", recipientHandling),
     uncertain: external("go-mail SendError", "A missing final 250 surfaces as `ErrSMTPDataClose`. The caller must reconcile whether the relay queued the message before its reply was lost.", finalReply),

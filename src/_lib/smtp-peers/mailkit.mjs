@@ -1,4 +1,4 @@
-import { provided, external, open } from "./evidence.mjs";
+import { provided, external, open, sequentialBdat } from "./evidence.mjs";
 
 const mailkit = "https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Smtp/";
 const mimeDocs = "https://mimekit.net/docs/html/";
@@ -8,7 +8,8 @@ export default {
   id: "mailkit", name: "MailKit + MimeKit", shortName: "MailKit", ecosystem: "C# / .NET", version: "5.0.0",
   release: "https://www.nuget.org/packages/MailKit/5.0.0",
   headline: "An invoice with three recipients",
-  pipeline: { status: "provided", text: "MailKit queues MAIL FROM and RCPT TO when the relay advertises PIPELINING, then reads the replies in order.", source: mailkit + "SmtpClient.cs#L2444-L2472" },
+  transfer: { ...sequentialBdat, source: mailkit + "SmtpClient.cs#L2200-L2220" },
+  pipeline: { status: "provided", text: "MailKit groups MAIL FROM and RCPT TO when available. It waits for their replies before DATA. For binary content it can send one `BDAT … LAST` command.", source: mailkit + "SmtpClient.cs#L2444-L2472" },
   situations: [
     { title: "One address is refused",
       text: "MailKit 5 normally stops at a refused recipient. Override the refusal hook to continue and get both address lists. With SJM, turn on partial sending. Its receipt also tells you which addresses are eligible for another attempt.",
@@ -32,6 +33,12 @@ export default {
     smime: provided("MimeKit.Cryptography", "`ApplicationPkcs7Mime.Encrypt` wraps a MIME entity for the specified recipients.", mimeDocs + "T_MimeKit_Cryptography_ApplicationPkcs7Mime.htm"),
     reuse: provided("MailKit SMTP", "Keep a connected, authenticated `SmtpClient` and send several messages through it. The application owns the client.", mimeDocs + "T_MailKit_Net_Smtp_SmtpClient.htm"),
     rate: external("MailKit SMTP", "The sending loop owns the pace between calls on the connected client.", mimeDocs + "T_MailKit_Net_Smtp_SmtpClient.htm"),
+    connectionLimit: external("MailKit SmtpClient", "Synchronize access to a client and manage the number of connected clients in the application.", mailkit + "SmtpClient.cs#L221-L236"),
+    beforeClaim: external("MailKit sender", "Acquire a worker or a permit in the application before reading a job.", mimeDocs + "T_MailKit_Net_Smtp_SmtpClient.htm"),
+    shareTurns: external("Application queues", "Your dispatcher selects the queue to read next.", mimeDocs + "T_MailKit_Net_Smtp_SmtpClient.htm"),
+    httpProxy: provided("MailKit HttpProxyClient", "Give the proxy client its credentials and assign it to the SMTP client.", "https://github.com/jstedfast/MailKit/blob/5.0.0/MailKit/Net/Proxy/HttpProxyClient.cs#L78-L94"),
+    socksAuth: provided("MailKit Socks5Client", "Set the SMTP client’s ProxyClient to a Socks5Client with its own NetworkCredential.", mimeDocs + "P_MailKit_MailService_ProxyClient.htm"),
+    customRoute: provided("MailKit stream connection", "Pass a connected stream, expected host and TLS options to Connect. MailKit handles TLS and SMTP.", mailkit + "SmtpClient.cs#L1684-L1724"),
     capacity: external("MailKit SMTP", "The application owns the set of connected clients and signals when one becomes available.", mimeDocs + "T_MailKit_Net_Smtp_SmtpClient.htm"),
     refused: provided("MailKit SMTP", "Override the request’s recipient-refusal hook to continue. `SmtpSendResult` carries the accepted and rejected addresses.", mailkit + "SmtpSendResult.cs"),
     uncertain: open("MailKit SMTP", "The result carries a received response. A typed acceptance-unknown outcome for a disconnect after upload is unverified.", mailkit + "SmtpSendResult.cs"),

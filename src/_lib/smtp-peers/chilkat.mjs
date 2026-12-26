@@ -10,6 +10,7 @@ const loopback = { label: "Java loopback observations", url: research + "#what-t
 export default {
   id: "chilkat", name: "Chilkat MailMan", ecosystem: "Java", version: "11.8.0", release,
   headline: "Inspect the relay and submit prepared MIME from a commercial native SDK",
+  transfer: { groupsData: true, chunking: null, pipelinesChunks: null, source: loopback.url, label: loopback.label },
   pipeline: {
     status: "provided",
     text: "Chilkat documents PIPELINING on by default when EHLO advertises it. The Java loopback grouped `MAIL FROM`, `RCPT TO` and `DATA`. Disable `SmtpPipelining` to use `AllOrNone`.",
@@ -55,6 +56,12 @@ export default {
     smime: provided("Chilkat Email and MailMan", "Enable S/MIME encryption on the email and supply the recipient certificate.", email + "#SendEncrypted"),
     reuse: provided("Chilkat MailMan", "A MailMan instance keeps its SMTP connection open for subsequent sends. The application manages the instance lifetime.", mailMan + "#CloseSmtpConnection"),
     rate: external("Application send rate", "Pace calls to `sendEmail` from the worker or scheduler.", mailMan + "#SendEmail"),
+    connectionLimit: external("MailMan connection", "MailMan can retain a connection. The application limits the number of active instances.", mailMan + "#CloseSmtpConnection"),
+    beforeClaim: external("MailMan send", "A worker in the application must obtain capacity before it takes the job.", mailMan + "#SendEmail"),
+    shareTurns: external("MailMan send", "The dispatcher chooses the next source and limits the workers it can use.", mailMan + "#SendEmail"),
+    httpProxy: provided("MailMan HTTP proxy", "Set the proxy endpoint, authentication method and credentials on MailMan.", mailMan + "#HttpProxyHostname"),
+    socksAuth: provided("MailMan SOCKS5", "Set SocksVersion to 5 and configure a username and password on each MailMan.", mailMan + "#SocksUsername"),
+    customRoute: open("Chilkat SSH tunnel", "MailMan accepts an existing SSH tunnel. A general socket or stream hook retaining its TLS handling is unverified.", mailMan + "#UseSshTunnel"),
     capacity: external("Application pool and queue", "MailMan retains a connection per instance. The application manages any shared pool and tells its queue when to fetch another job.", mailMan + "#CloseSmtpConnection"),
     refused: provided("Chilkat SmtpSessionLog", "The loopback returned success after one refusal. The SMTP log retained that address’s RCPT reply. Correlate commands and replies in the application.", mailMan + "#SmtpSessionLog", [loopback]),
     uncertain: external("Chilkat SMTP failure", "The loopback raised an exception with `ConnectionLost` after the final dot. The application decides whether the relay may already have queued the message.", mailMan + "#SmtpFailReason", [loopback]),

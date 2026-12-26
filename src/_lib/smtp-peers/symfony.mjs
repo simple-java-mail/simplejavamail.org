@@ -1,13 +1,17 @@
-import { provided, external, open } from "./evidence.mjs";
+import { provided, external, open, dataOnly } from "./evidence.mjs";
 
 const symfony = "https://symfony.com/doc/8.2/mailer.html";
 const symfonySmtp = "https://github.com/symfony/mailer/blob/v8.2.0/Transport/Smtp/";
 const uncertain = "/analyzing-send-results.html#section-unknown-acceptance";
 
+const messenger = "https://github.com/symfony/messenger/blob/v8.2.0/";
+const stream = symfonySmtp + "Stream/SocketStream.php";
+
 export default {
   id: "symfony", name: "Symfony Mailer", shortName: "Symfony Mailer", ecosystem: "PHP", version: "8.2.0",
   release: "https://github.com/symfony/mailer/tree/v8.2.0",
   headline: "One invoice, two ways a send can fail",
+  transfer: dataOnly,
   pipeline: { status: "external", text: "Symfony’s SMTP transport reads each command reply before issuing the next envelope command.", source: symfonySmtp + "SmtpTransport.php#L199-L225" },
   situations: [
     { title: "The relay takes the invoice and its final reply gets lost",
@@ -32,6 +36,14 @@ export default {
     smime: provided("Symfony Mime + OpenSSL", "`SMimeEncrypter` encrypts the message for a recipient certificate.", symfony + "#encrypting-messages"),
     reuse: provided("Symfony SMTP transport", "The transport keeps its SMTP session across sends. Its restart and ping thresholds govern long-lived workers.", symfony + "#other-options"),
     rate: provided("Symfony SMTP transport", "`max_per_second` caps the transport’s message rate.", symfony + "#other-options"),
+    connectionLimit: external("Symfony SMTP transport", "One transport reuses its connection. Limit concurrent workers separately.", symfony + "#other-options"),
+    beforeClaim: provided("Messenger worker", "Use a receiver that fetches one job per free worker. With parallel workers, set the fetch size to one to avoid taking a batch ahead of time.", messenger + "Worker.php#L145-L225", [
+      { label: "Parallel limit", url: messenger + "Execution/ParallelExecutionStrategy.php#L178-L187" },
+    ]),
+    shareTurns: provided("Messenger receivers", "Configure several receivers on the same worker in priority order. A busy higher priority queue can delay the others.", messenger + "Command/ConsumeMessagesCommand.php#L78-L92"),
+    httpProxy: external("Symfony socket setup", "The SMTP stream connects to the relay. Arrange an HTTP tunnel separately.", stream + "#L135-L165"),
+    socksAuth: external("Symfony socket settings", "Source IP and context options leave SOCKS5 authentication to another component.", stream + "#L118-L157"),
+    customRoute: external("Symfony stream contract", "The stream abstraction is internal. A separate transport must own a custom connection.", symfonySmtp + "Stream/AbstractStream.php#L16-L31"),
     capacity: external("Symfony Messenger", "Messenger workers consume queued jobs. A producer that needs SMTP pool capacity must coordinate that separately.", symfony + "#sending-messages-async"),
     refused: external("Symfony SMTP transport", "A refused RCPT command interrupts the standard send before DATA. The application must arrange separate submissions to continue with other recipients.", symfonySmtp + "SmtpTransport.php"),
     uncertain: external("Symfony Mailer", "A transport exception and its debug information reach the caller. The application reconciles an invoice whose final reply went missing.", symfony + "#handling-sending-failures"),

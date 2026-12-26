@@ -6,6 +6,8 @@ const publicSite = "https://www.simplejavamail.org";
 const headings = {
   summary: "Reading the comparison",
   radars: "Radar profiles",
+  commands: "SMTP command comparison",
+  dispatch: "Pull-based dispatch",
   growth: "Growth on the same checks",
   profiles: "Capability profiles",
 };
@@ -24,9 +26,9 @@ function score(area) {
   return `${area.count}/${area.total}`;
 }
 
-function summary({ libraries, spokes, selectionNote }) {
-  const rows = libraries.map(library => [library.label, library.version, ...library.areas.map(area =>
-    score(area) + (area.open ? ` (${area.open} open)` : "")
+function summary({ allLibraries, world: { spokes, selectionNote } }) {
+  const rows = allLibraries.map(library => [library.label, library.version, ...library.areas.map(area =>
+    score(area) + (area.open ? " ?" : "")
   )]);
   return selectionNote + "\n\n" + table(["Stack", "Version", ...spokes.map(spoke => spoke.short)], rows);
 }
@@ -36,8 +38,8 @@ function curve(id, label, library) {
   return `  curve ${id}["${label}"]{${values.join(",")}}`;
 }
 
-function radars({ reference, peers, spokes }) {
-  return peers.map(peer => {
+function radars({ allLibraries, world: { reference, spokes } }) {
+  return allLibraries.filter(peer => peer.id !== reference.id).map(peer => {
     const axis = spokes.map(({ id, short }, index) => {
       const open = reference.areas[index].open || peer.areas[index].open;
       return `${id}["${short}${open ? " ?" : ""}"]`;
@@ -64,8 +66,30 @@ function evidenceLinks(evidence) {
   return [link(evidence.component, evidence.source), ...evidence.references.map(item => link(item.label, item.url))].join(" · ");
 }
 
-function profiles({ libraries }) {
-  return libraries.map(library => {
+function dispatchComparison({ peers, reference }) {
+  const peer = peers.find(library => library.id === "nodemailer");
+  const { title, intro, example, rows, advice, boundary, links } = peer.dispatch;
+  return [
+    intro,
+    `### ${example.title}`,
+    example.text,
+    `### ${title}`,
+    table(["What you want to do", peer.name, reference.name], rows.map(row => [row.task, row.peer, row.sjm])),
+    advice,
+    boundary,
+    links.map(item => link(item.label, item.url)).join(" · "),
+  ].join("\n\n");
+}
+
+function commands({ allLibraries, commandColumns }) {
+  return table(["Client", ...commandColumns], allLibraries.map(library => [
+    link(library.name, library.pipeline.source),
+    ...library.commands.map(({ value }) => value),
+  ]));
+}
+
+function profiles({ allLibraries }) {
+  return allLibraries.map(library => {
     const areas = library.areas.map(area => {
       const detail = area.open ? ` · ${area.open} unverified` : "";
       const rows = area.cells.map(({ task, evidence }) => [task, evidence.label, evidence.explanation, evidenceLinks(evidence)]);
@@ -75,7 +99,7 @@ function profiles({ libraries }) {
     return [
       `## ${library.label} · ${library.version}`,
       link(`${library.label} ${library.version}`, library.release),
-      `**Envelope PIPELINING.** ${library.pipeline.text} ${evidenceLinks(library.areas[0].cells.find(cell => cell.key === "pipelining").evidence)}`,
+      `**SMTP exchange.** ${library.pipeline.text}` + (library.transfer.source ? " " + link(library.transfer.label ?? "BDAT handling", library.transfer.source) : ""),
       ...areas,
     ].join("\n\n");
   }).join("\n\n");
@@ -101,16 +125,18 @@ const file = resolve(reportPath);
 const original = readFileSync(file, "utf8");
 let rendered = original.replaceAll("\r\n", "\n");
 const sections = {
-  summary: summary(comparison.world),
-  radars: radars(comparison.world),
+  summary: summary(comparison),
+  radars: radars(comparison),
+  commands: commands(comparison),
+  dispatch: dispatchComparison(comparison.world),
   growth: growth(comparison.growth),
-  profiles: profiles(comparison.world),
+  profiles: profiles(comparison),
 };
 for (const [name, content] of Object.entries(sections)) rendered = replaceSection(rendered, name, content);
 if (original.includes("\r\n")) rendered = rendered.replaceAll("\n", "\r\n");
 if (mode === "--write") {
   if (rendered !== original) writeFileSync(file, rendered);
-  console.log("Updated the comparison scorecard, radars, release-day growth and evidence profiles.");
+  console.log("Updated the scorecard, radars, SMTP exchanges, dispatch example, growth and evidence profiles.");
 } else if (rendered !== original) {
   console.error("The research comparison is out of sync. Rerun with --write.");
   process.exitCode = 1;

@@ -1,4 +1,4 @@
-import { provided, external, open } from './evidence.mjs';
+import { provided, external, open, dataOnly } from "./evidence.mjs";
 
 const tag = "https://github.com/PHPMailer/PHPMailer/blob/v7.5.0/";
 const mailer = tag + "src/PHPMailer.php";
@@ -32,6 +32,7 @@ export default {
       ],
     },
   ],
+  transfer: dataOnly,
   pipeline: {
     status: "external",
     text: "PHPMailer 7.5.0 sends each envelope command and reads its reply before issuing the next. An advertised PIPELINING extension leaves that sequence unchanged.",
@@ -52,6 +53,14 @@ export default {
     smime: external("PHPMailer S/MIME signing", "The S/MIME send path signs MIME content with OpenSSL. Encrypting it for a recipient certificate requires a separate crypto step.", mailer + "#L3360-L3405"),
     reuse: provided("PHPMailer SMTP", "Set `SMTPKeepAlive` to keep one authenticated session across sends on the same PHPMailer instance.", mailingList + "#L22-L27"),
     rate: external("Application sending loop", "The mailing-list worker owns the loop. It can delay the next send or draw against a rate allowance shared with other workers.", mailingList + "#L45-L91"),
+    connectionLimit: external("PHPMailer SMTP instance", "A caller can reuse a connection. Managing a set of concurrent connections needs a separate pool.", mailer + "#L2204-L2227"),
+    beforeClaim: external("Mailing list example", "The caller reads each row and prepares the email. It must secure its own worker.", mailingList + "#L38-L64"),
+    shareTurns: external("Mailing list loop", "Use application scheduling to share workers between lists.", mailingList + "#L45-L91"),
+    httpProxy: external("PHPMailer connection", "Create a tunnel separately. SMTPOptions supplies stream context options for a socket connection.", smtp + "#L417-L450"),
+    socksAuth: external("PHPMailer connection", "Per-customer SOCKS5 login needs an application adapter.", smtp + "#L417-L450"),
+    customRoute: provided("PHPMailer SMTP subclass", "Override `getSMTPConnection` and install the subclass with `setSMTPInstance`. PHPMailer can still perform STARTTLS.", smtp + "#L407-L448", [
+      { label: "SMTP instance", url: mailer + "#L2217-L2227" }, { label: "TLS upgrade", url: smtp + "#L509-L549" },
+    ]),
     capacity: external("Application worker", "A worker can fetch the next job after its synchronous send finishes. The application coordinates free workers and queue capacity.", mailingList + "#L45-L91"),
     refused: provided("PHPMailer SMTP", "After DATA succeeds for accepted recipients, `action_function` receives each address and its RCPT result. Refused addresses also appear in the send error.", partialSend),
     uncertain: open("PHPMailer SMTP", "The SMTP layer expects a 250 reply to the final dot and exposes error details. An explicit acceptance-unknown disposition is unverified.", smtp + "#L908-L919"),

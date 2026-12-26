@@ -10,7 +10,11 @@ The Terraform migration and comments backend are already deployed. [#759](https:
 
 ### SMTP comparisons
 
-Update the affected check in `src/_data/smtpComparison.mjs` or the matching profile under `src/_lib/smtp-peers/` when capability evidence changes. Both comparison pages and the SJM 10 Journal figure use the same checks and score calculation. At release, confirm the Journal’s release-day assumptions against the exact SJM and Angus versions that ship, including PIPELINING, and update the assessed profiles when their versions change.
+Update the affected check in `src/_data/smtpComparison.mjs` or the matching profile under `src/_lib/smtp-peers/` when capability evidence changes. Both comparison pages, the SJM 10 Journal figure and the PDF share the ten spokes and 31 checks. Before publication, verify the comparisons against the exact SJM and Angus artifacts that ship.
+
+- [ ] Confirm [SJM #699](https://github.com/bbottema/simple-java-mail/issues/699) includes the managed transport opt-in for [Angus #220](https://github.com/eclipse-ee4j/angus-mail/pull/220). Verify the defaults for SJM-created and caller-supplied sessions, grouped envelope commands on an eligible connection and sequential fallback. Confirm the direct authenticated SOCKS route with the final provider.
+- [ ] Recheck [Angus #266](https://github.com/eclipse-ee4j/angus-mail/pull/266) and [SJM #990](https://github.com/bbottema/simple-java-mail/issues/990) for non-final BDAT chunks. Record which commands can overlap. Require separate evidence for sending an unencoded BINARYMIME body.
+- [ ] Check the same SJM curve on both comparison pages and in the Journal. Pin the actual provider used by each Java stack and keep the historical baselines intact. Review the five command and transfer columns across the clients whenever a transport changes.
 
 From the website checkout, regenerate the scorecard, radars and evidence tables in the research Markdown. Use `--check` in place of `--write` to detect stale generated sections.
 

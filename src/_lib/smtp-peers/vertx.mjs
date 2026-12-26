@@ -1,4 +1,4 @@
-import { provided, external } from "./evidence.mjs";
+import { provided, external, dataOnly } from "./evidence.mjs";
 
 const guide = "https://vertx.io/docs/vertx-mail-client/java/";
 const release = "https://github.com/vert-x3/vertx-mail-client/tree/5.2.3";
@@ -13,6 +13,7 @@ const pipeliningTest = "https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/
 export default {
   id: "vertx", name: "Eclipse Vert.x Mail Client", shortName: "Vert.x Mail Client", ecosystem: "Java", version: "5.2.3", release,
   headline: "Send on an event loop and handle a recipient refusal",
+  transfer: { ...dataOnly, groupsData: true },
   pipeline: {
     status: "provided",
     text: "Vert.x enables PIPELINING by default. When EHLO advertises it, the client groups `MAIL FROM`, the `RCPT TO` commands and `DATA`. It processes the replies before uploading the MIME content.",
@@ -22,10 +23,10 @@ export default {
   situations: [
     {
       title: "A reactive worker is sending to several recipients",
-      text: "Vert.x returns a `Future<MailResult>` and can use a shared SMTP pool. It can group the envelope with the `DATA` command. SJM manages blocking SMTP behind its asynchronous Mailer API. The proposed Angus path groups the envelope commands and reads their replies before issuing `DATA`.",
+      text: "Vert.x returns a `Future<MailResult>` and can use a shared SMTP pool. It can group the envelope with the `DATA` command. SJM also supports PIPELINING on compatible connections. Angus checks the replies to `MAIL FROM` and `RCPT TO` before issuing `DATA`.",
       links: [
         { label: "Vert.x mail client", url: guide },
-        { label: "Angus PIPELINING proposal", url: "https://github.com/eclipse-ee4j/angus-mail/pull/220" },
+        { label: "Angus envelope PIPELINING", url: "https://github.com/eclipse-ee4j/angus-mail/pull/220" },
       ],
     },
     {
@@ -52,6 +53,14 @@ export default {
     smime: external("Vert.x MailMessage", "Supply MIME encryption with another library. The checked message API builds bodies and attachments.", source + "MailMessage.java"),
     reuse: provided("Vert.x shared MailClient", "With keep-alive enabled, clients using the same named pool reuse authenticated SMTP connections.", client + "#L50-L81"),
     rate: external("Vert.x connection pool", "The pool caps simultaneous connections. Apply a message or recipient rate in the application.", config + "#L607-L652"),
+    connectionLimit: provided("MailConfig maxPoolSize", "Limit open SMTP connections across clients that share the same named pool.", config + "#L601-L646"),
+    beforeClaim: external("Vert.x MailClient", "The client takes a prepared MailMessage. Your dispatcher secures a worker before fetching the job.", client + "#L83-L96"),
+    shareTurns: external("Shared MailClient", "Applications can share the connection pool. A dispatcher still chooses between external job sources.", client + "#L61-L97"),
+    httpProxy: provided("Vert.x HTTP tunnel", "Set HTTP proxy options on MailConfig, including the proxy credentials.", config + "#L388-L391", [
+      { label: "Proxy handler", url: "https://github.com/eclipse-vertx/vert.x/blob/5.2.3/vertx-core/src/main/java/io/vertx/core/net/impl/tcp/ChannelProvider.java#L190-L220" },
+    ]),
+    socksAuth: provided("Vert.x mail proxy example", "Pass SOCKS5 credentials through ProxyOptions for the client.", "https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/test/java/io/vertx/tests/mail/client/MailProxyTest.java#L55-L69"),
+    customRoute: external("Vert.x SMTP pool", "MailConfig exposes network settings. The pool creates the underlying network client and opens its own sockets.", "https://github.com/vert-x3/vertx-mail-client/blob/5.2.3/src/main/java/io/vertx/ext/mail/impl/SMTPConnectionPool.java#L62-L78"),
     capacity: external("Vert.x MailClient", "`sendMail` returns a future. An external queue uses its own admission policy when deciding when to fetch another job.", client + "#L83-L96"),
     refused: provided("Vert.x MailResult", "Enable `allowRcptErrors`. The successful result lists accepted addresses. Compare with the requested addresses to find refusals; the result does not carry their SMTP reply codes.", pipeliningTest, [
       { label: "MailResult contract", url: source + "MailResult.java" },

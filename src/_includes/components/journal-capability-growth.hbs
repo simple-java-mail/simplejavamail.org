@@ -9,13 +9,7 @@
           {{#if competitorOutline}}
             <defs>
               <linearGradient id="growth-{{id}}-rainbow" x1="-102" x2="102" y1="0" y2="0" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#d4354b"/>
-                <stop offset="17%" stop-color="#c46805"/>
-                <stop offset="33%" stop-color="#987600"/>
-                <stop offset="50%" stop-color="#168151"/>
-                <stop offset="67%" stop-color="#087c99"/>
-                <stop offset="83%" stop-color="#4777d7"/>
-                <stop offset="100%" stop-color="#9854c7"/>
+                {{#each competitorOutline.stops}}<stop offset="{{offset}}" stop-color="{{color}}"/>{{/each}}
               </linearGradient>
             </defs>
           {{/if}}

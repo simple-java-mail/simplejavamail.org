@@ -1,4 +1,4 @@
-import { provided, external } from "./evidence.mjs";
+import { provided, external, dataOnly } from "./evidence.mjs";
 
 const docs = "https://docs.rs/lettre/0.11.25/lettre/";
 const source = "https://github.com/lettre/lettre/blob/v0.11.25/src/";
@@ -6,6 +6,8 @@ const smtp = docs + "transport/smtp/";
 const connection = source + "transport/smtp/client/connection.rs";
 const pool = smtp + "struct.PoolConfig.html#method.max_size";
 const partial = smtp + "struct.SmtpTransportBuilder.html#method.allow_partial_recipients";
+
+const asyncConnection = source + "transport/smtp/client/async_connection.rs";
 
 export default {
   id: "lettre", name: "Lettre", shortName: "Lettre", ecosystem: "Rust", version: "0.11.25",
@@ -23,6 +25,7 @@ export default {
       links: [{ label: "Lettre recipient handling", url: partial }, { label: "SJM partial submissions", url: "/analyzing-send-results.html#section-partial-send" }],
     },
   ],
+  transfer: dataOnly,
   pipeline: {
     status: "external",
     text: "The SMTP send path waits for MAIL, then for each RCPT reply, before issuing DATA. The asynchronous transport awaits those exchanges in the same order.",
@@ -43,6 +46,14 @@ export default {
     smime: external("Lettre transport API", "Encrypt the MIME entity with a CMS/S/MIME implementation, then pass the prepared message bytes and SMTP envelope to `send_raw`.", source + "transport/mod.rs#L125-L146"),
     reuse: provided("Lettre SMTP pool", "Reuse one transport with the default `pool` feature. Successful connections return to the idle pool for subsequent sends.", smtp + "struct.SmtpTransport.html#connection-pool"),
     rate: external("Lettre pool configuration", "The worker paces message starts. Pool settings control how many idle connections to keep and when to retire them.", pool),
+    connectionLimit: external("Lettre idle limit", "The maximum applies when returning connections. A send can open another connection whenever the idle list is empty.", source + "transport/smtp/pool/mod.rs#L34-L44"),
+    beforeClaim: external("Lettre pool", "Acquire an application permit before reading the job. The transport obtains a connection during the send.", source + "transport/smtp/pool/sync_impl.rs#L152-L187"),
+    shareTurns: external("Lettre transport", "The pool reuses connections. The calling workers coordinate external job sources.", smtp + "struct.SmtpTransport.html"),
+    httpProxy: external("Lettre connection", "Establish the HTTP tunnel yourself before handing the stream to the client.", asyncConnection + "#L61-L72"),
+    socksAuth: external("Lettre connection", "The application or a proxy library negotiates SOCKS5 before supplying the stream.", asyncConnection + "#L61-L72"),
+    customRoute: provided("Lettre Tokio stream", "Pass a stream to `connect_with_transport` on the lower-level async client, then ask it to negotiate STARTTLS.", asyncConnection + "#L61-L72", [
+      { label: "TLS upgrade", url: asyncConnection + "#L261-L296" },
+    ]),
     capacity: external("Lettre SMTP pool", "When its idle pool is empty, the transport opens another connection. An external queue needs its own concurrency permits to decide when to fetch work.", pool),
     refused: provided("Lettre partial sending + tracing", "Enable `allow_partial_recipients(true)` and `tracing` to get a warning naming each refused address. A successful send returns the final SMTP response. Collect the warnings to retain the refusal list.", connection + "#L126-L164"),
     uncertain: external("Lettre SMTP errors", "The send returns a response or an error. If reading the final reply fails after upload, the application records the uncertainty and decides whether to retry.", connection + "#L318-L339"),

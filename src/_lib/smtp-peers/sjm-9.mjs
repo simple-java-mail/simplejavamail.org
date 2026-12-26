@@ -10,6 +10,7 @@ const sending = "https://github.com/bbottema/simple-java-mail/blob/9.3.11/module
 
 export default {
   id: "sjm-9", name: "Simple Java Mail", ecosystem: "Java", version: "9.3.11", release,
+  transfer: angus.transfer,
   pipeline: angus.pipeline,
   evidence: {
     smtpUtf8: angus.evidence.smtpUtf8,
@@ -20,6 +21,12 @@ export default {
     smime: provided("SJM 9 S/MIME encryption", "Supply the recipient's certificate to the Email builder.", email + "#L1041-L1071"),
     reuse: provided("SJM 9 batching", "Reuse a connected transport through the optional batch module.", sending + "util/TransportRunner.java#L75-L105"),
     rate: external("Application pacing", "The caller decides when to start each send.", mailer),
+    connectionLimit: provided("SJM 9 pool maximum", "The batch module limits simultaneous SMTP connections per server.", builder + "#L493-L509"),
+    beforeClaim: external("Application admission", "The application secures a place before claiming a job.", mailer + "#L63-L112"),
+    shareTurns: external("Application scheduling", "The application coordinates work sources sharing a Mailer.", mailer + "#L63-L112"),
+    httpProxy: angus.evidence.httpProxy,
+    socksAuth: provided("SJM 9 proxy bridge", "Each Mailer can authenticate to a SOCKS5 proxy through a library-managed local bridge.", builder + "#L172-L199"),
+    customRoute: angus.evidence.customRoute,
     capacity: external("Application dispatcher", "The caller decides when to claim another job.", mailer),
     refused: provided("SJM 9 with Angus partial sending", "With partial sending enabled on the Session, inspect the Angus recipient failures through the Mailer exception.", sending + "SendMailClosure.java#L60-L82"),
     uncertain: external("Application receipt handling", "The SJM 9 receipt covers successful submission. The application interprets a missing final reply.", sending + "SendMailClosure.java#L55-L75"),

@@ -125,7 +125,7 @@ for (const [name, route, baseline, choices, selected] of [
     const doc = parseDocument(pages.get(route));
     const axes = byClass(doc, "world-axis");
     const spokes = byClass(doc, "world-spoke");
-    assert.deepEqual(axes.map(textOf), ["SMTP", "Messages", "Pooling", "Recovery", "Diagnostics", "Integrations", "Relay tools", "TLS"]);
+    assert.deepEqual(axes.map(textOf), ["SMTP", "Messages", "Pooling", "Dispatch", "Recovery", "Diagnostics", "Integrations", "Relay tools", "Network", "TLS"]);
     assert.deepEqual(axes.map(axis => axis.attribs.href), spokes.map(spoke => "#" + byClass(spoke, "world-checks")[0].attribs.id));
     const integrations = axes.find(axis => axis.attribs.href === "#integration");
     assert.equal(textOf(integrations), "Integrations");
@@ -157,7 +157,7 @@ for (const [name, route, baseline, choices, selected] of [
           const sources = byClass(cell, "world-check-source");
           assert.ok(sources.length, "Each finding links to evidence");
           for (const source of sources) {
-            assert.match(source.attribs.href, /^(?:https:\/\/|\/)/);
+            assert.match(source.attribs.href, /^(?:https:\/\/|\/|#.)/);
             assert.ok(textOf(source), "Each finding names its source");
           }
         }
@@ -249,11 +249,18 @@ test("the release-day growth radars use the comparison axes and count one extra 
   const [sjm, angus] = panels;
   assert.equal(trace(angus, "journal-growth-before")[0], "0,-51");
   for (const panel of panels) assert.equal(trace(panel, "journal-growth-after")[0], "0,-76.5");
-  assert.deepEqual(trace(angus, "journal-growth-after").slice(1), smtpComparison.java.reference.points.split(" ").slice(1));
-  assert.deepEqual(trace(sjm, "journal-growth-after").slice(1), smtpComparison.world.reference.points.split(" ").slice(1));
+  assert.deepEqual(trace(angus, "journal-growth-after"), smtpComparison.java.reference.points.split(" "));
+  assert.deepEqual(trace(sjm, "journal-growth-after"), smtpComparison.world.reference.points.split(" "));
+  const changes = textOf(byId(sjm, "growth-sjm-changes"));
+  assert.match(changes, /Pooling: 2 stars to 3 stars/);
+  assert.match(changes, /Dispatch: 0 stars to 3 stars/);
+  assert.doesNotMatch(changes, /Network: /);
+  assert.equal(trace(sjm, "journal-growth-before")[names.indexOf("Network")], ringPoints[2].split(" ")[names.indexOf("Network")]);
   const [outline] = byClass(sjm, "journal-growth-competitors").filter(item => item.name === "polygon");
   assert.equal(outline.attribs.fill, "none");
-  assert.ok(byId(sjm, "growth-sjm-rainbow"));
+  const stops = byTag(byId(sjm, "growth-sjm-rainbow"), "stop");
+  assert.equal(stops.length, 7);
+  assert.equal(new Set(stops.map(stop => stop.attribs["stop-color"])).size, 7);
   assert.equal(outline.attribs.stroke, "url(#growth-sjm-rainbow)");
   assert.ok(outline.parent.children.indexOf(outline) < outline.parent.children.indexOf(byClass(sjm, "journal-growth-after")[0]));
   assert.equal(byClass(angus, "journal-growth-competitors").length, 0);
@@ -267,25 +274,84 @@ test("the release-day growth radars use the comparison axes and count one extra 
   assert.match(textOf(byId(sjm, "growth-sjm-changes")), /Integrations: 2 stars to 3 stars\./);
 });
 
-test("the PIPELINING score follows the assessed send path, with separate evidence for binary content", () => {
-  const doc = parseDocument(pages.get(world));
-  const commandTables = byClass(doc, "world-protocol");
-  assert.equal(commandTables.length, 1);
-  assert.equal(byClass(byId(doc, "protocol").parent, "world-protocol")[0], commandTables[0]);
-  const commandRows = libraryRows(commandTables[0]);
-  assert.deepEqual(commandRows.map(libraryId), libraryIds);
-  assert.ok(commandRows.every(row => byTag(row, "a").length >= 1));
-  const javaDoc = parseDocument(pages.get(java));
-  assert.deepEqual(libraryRows(byClass(javaDoc, "world-protocol")[0]).map(libraryId), ["angus", ...javaPeers.map(([id]) => id)]);
-  const commandText = id => textOf(commandRows.find(row => libraryId(row) === id));
-  assert.match(commandText("sjm"), /proposed Angus path.*before issuing DATA/);
-  assert.match(commandText("vertx"), /groups MAIL FROM, the RCPT TO commands and DATA/);
-  assert.match(commandText("chilkat"), /Disable SmtpPipelining to use AllOrNone/);
-  assert.equal(byClass(byId(doc, "protocol-chilkat"), "world-status--open").length, 1);
-  for (const id of libraryIds) {
-    const [,,, pipeline] = byTag(byId(doc, "protocol-" + id), "td");
-    assert.equal(byClass(pipeline, "world-status--provided").length, ["chilkat", "vertx", "nodemailer", "mailkit"].includes(id) ? 1 : 0, id);
+test("all stacks use the same release checks for Pooling, Dispatch and Network", () => {
+  // A provider can implement a task in several ways. Keep each earned check visible, including ties.
+  const capabilities = {
+    sjm:             ["111", "111", "111"],
+    nodemailer:      ["111", "100", "111"],
+    "spring-mail":   ["110", "011", "101"],
+    symfony:         ["110", "011", "000"],
+    ruby:            ["100", "011", "000"],
+    vertx:           ["101", "000", "110"],
+    mailkit:         ["100", "000", "111"],
+    chilkat:         ["100", "000", "110"],
+    lettre:          ["100", "000", "001"],
+    phpmailer:       ["100", "000", "001"],
+    "go-mail":       ["100", "000", "001"],
+    python:          ["100", "000", "000"],
+    angus:           ["100", "000", "101"],
+    "commons-email": ["000", "000", "101"],
+  };
+  for (const chart of [smtpComparison.java, smtpComparison.world]) {
+    const keys = chart.spokes.flatMap(spoke => spoke.checks.map(check => check.key));
+    assert.equal(keys.length, 31);
+    assert.equal(new Set(keys).size, 31);
+    for (const lib of chart.libraries) {
+      const provided = ["workload", "dispatch", "network"].map(id =>
+        lib.areas.find(area => area.id === id).cells.map(cell => Number(cell.evidence.status === "provided")).join(""));
+      assert.deepEqual(provided, capabilities[lib.id], lib.id);
+    }
   }
+  for (const route of [world, java]) {
+    const doc = parseDocument(pages.get(route));
+    assert.match(textOf(doc), /31 checks in ten areas/);
+    assert.doesNotMatch(textOf(doc), /proposed Angus path|earlier snapshot|What to expect at release|Release profile/);
+    assert.ok(byTag(byId(doc, "network-sjm"), "a").some(link => link.attribs.href === "/configuration.html#section-proxy-bridge-ports"));
+    assert.equal(byClass(byId(doc, "protocol-sjm"), "world-status--provided").length, 3);
+  }
+});
+
+test("SMTP details separate grouping DATA, pipelining chunks and transferring binary bodies", () => {
+  for (const route of [world, java]) {
+    const doc = parseDocument(pages.get(route));
+    const tables = byClass(doc, "world-protocol");
+    assert.equal(tables.length, 1);
+    assert.equal(byClass(byId(doc, "protocol").parent, "world-protocol")[0], tables[0]);
+    const rows = byTag(tables[0], "tbody");
+    assert.deepEqual(rows.map(libraryId), libraryRows(byId(doc, "protocol")).map(libraryId));
+    for (const row of rows) {
+      const id = libraryId(row);
+      assert.ok(byTag(row, "a").length, id);
+      const values = byClass(row, "world-protocol-value").map(textOf);
+      const pipeline = ["sjm", "angus", "vertx", "nodemailer", "mailkit", "chilkat"].includes(id);
+      const groupedData = ["vertx", "nodemailer", "chilkat"].includes(id);
+      const pipelinedChunks = ["sjm", "angus"].includes(id);
+      const chunks = pipelinedChunks || ["mailkit", "spring-mail", "commons-email"].includes(id);
+      const unavailable = id === "chilkat" ? "Unverified" : "No";
+      assert.deepEqual(values, [
+        pipeline ? "Yes" : "No", groupedData ? "Yes" : "No", chunks ? "Yes" : unavailable,
+        pipelinedChunks ? "Yes" : unavailable, id === "mailkit" ? "Yes" : unavailable,
+      ], id);
+      const [,, binary, envelope] = byTag(byId(doc, "protocol-" + id), "td");
+      assert.equal(byClass(envelope, "world-status--provided").length, Number(pipeline), id);
+      assert.equal(byClass(binary, "world-status--provided").length, Number(id === "mailkit"), id);
+    }
+    const detail = id => textOf(rows.find(row => libraryId(row) === id));
+    assert.match(detail("sjm"), /MAIL FROM.*RCPT TO.*before issuing DATA/);
+    assert.match(detail("vertx"), /groups MAIL FROM, the RCPT TO commands and DATA/);
+    assert.match(detail("chilkat"), /Disable SmtpPipelining to use AllOrNone/);
+    if (route === java) {
+      assert.match(detail("spring-mail"), /2\.0\.5.*sequential/);
+      assert.match(detail("angus"), /off by default/);
+    } else {
+      assert.match(detail("mailkit"), /BDAT.*LAST/);
+    }
+  }
+});
+
+test("reader evidence and operator tools remain distinct from protocol scores", () => {
+  const doc = parseDocument(pages.get(world));
+  assert.equal(byClass(byId(doc, "protocol-chilkat"), "world-status--open").length, 1);
   const statuses = (id, area) => byClass(byId(doc, area + "-" + id), "world-status").map(textOf);
   assert.deepEqual(statuses("chilkat", "tls"), ["Provided", "Opt-in", "Provided"]);
   assert.deepEqual(statuses("sjm", "tls"), ["Provided", "Provided", "Handled elsewhere"]);
@@ -301,6 +367,37 @@ test("the PIPELINING score follows the assessed send path, with separate evidenc
     assert.equal(situations.length, 2);
     assert.ok(situations.every(row => textOf(byTag(row, "th")[0]) && byTag(byClass(row, "world-sources")[0], "a").length));
   }
+});
+
+test("Pooling and Dispatch both lead to the producer comparison without counting the signal twice", () => {
+  const doc = parseDocument(pages.get(world));
+  const story = byId(doc, "example-nodemailer");
+  for (const route of [world, java]) {
+    const comparisonPage = parseDocument(pages.get(route));
+    // A fragment-only link keeps the reader's ?peers selection on the world page.
+    const target = (route === world ? "" : world) + "#" + story.attribs.id;
+    for (const area of ["workload", "dispatch"]) {
+      assert.ok(byTag(byId(comparisonPage, area), "a").some(link => link.attribs.href === target), route);
+    }
+  }
+  for (const id of ["sjm", "nodemailer"]) {
+    const row = byId(doc, "workload-" + id);
+    assert.equal(byTag(row, "td").length, 3);
+    assert.equal(byClass(row, "world-status--provided").length, 3);
+    assert.ok(byTag(row, "a").some(link => link.attribs.href === "#" + story.attribs.id));
+  }
+  const comparison = byClass(story, "world-dispatch")[0];
+  assert.ok(comparison);
+  assert.equal(byClass(comparison, "world-stars").length, 0);
+  for (const row of byTag(byTag(comparison, "tbody")[0], "tr")) {
+    const cells = byTag(row, "td");
+    assert.deepEqual(cells.map(cell => textOf(byClass(cell, "world-mobile-label")[0])), ["Nodemailer", "Simple Java Mail"]);
+  }
+  assert.match(textOf(comparison), /isIdle\(\)/);
+  assert.match(textOf(comparison), /onAdmissionGrantedWhenPoolHasRoom/);
+  const links = byTag(story, "a").map(link => link.attribs.href);
+  assert.ok(links.includes("/sending-and-execution.html#section-pull-dispatch"));
+  assert.ok(links.some(url => url.startsWith("https://nodemailer.com/smtp/pooled")));
 });
 
 test("comparison source links resolve to the published internal docs and anchors", () => {

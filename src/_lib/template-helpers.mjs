@@ -57,6 +57,8 @@ export function createTemplateHelpers(markdown = createMarkdownLibrary()) {
   register("demonstratedReferences", demonstratedReferences);
   register("journalCollectionSchema", collectionSchema);
   register("absoluteUrl", (url, base) => new URL(url, base).toString());
+  register("pageLink", (href, currentPage) =>
+    href.startsWith(currentPage + "#") ? href.slice(currentPage.length) : href);
   register("googleCodeComment", (value) => googleCodeComments.render(decodeGoogleCodeEntities(value || "")));
   register("googleCodeProject", (value) => googleCodeProjects.render(decodeGoogleCodeEntities(value || "")));
   register("sourceForgeMarkup", (value) => sourceForgeMarkup.render(decodeSourceForgeEntities(value || "")));

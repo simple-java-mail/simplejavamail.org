@@ -10,26 +10,33 @@ if (!reportPath || !outputPath) {
 
 const markdown = new MarkdownIt();
 const escape = markdown.utils.escapeHtml;
-const report = readFileSync(reportPath, "utf8").replaceAll("\r\n", "\n");
+const report = readFileSync(reportPath, "utf8").replaceAll("\r\n", "\n")
+  .replace(/^<!-- \/?smtp-comparison:(?:summary|commands|dispatch) -->\n/gm, "");
 const sections = report.trim().split(/(?=^## )/m);
-const { world, growth } = comparison;
+const { world, growth, allLibraries } = comparison;
 
-function radar({ rings, spokes }, first, second, showOpenChecks) {
+function radar({ rings, spokes }, first, second, { showOpenChecks = false, description, competitorOutline } = {}) {
   const grid = rings.map(ring => `<polygon points="${ring.points}"/>`).join("");
   const lines = spokes.map(({ end }) => `<line x1="0" y1="0" x2="${end.x}" y2="${end.y}"/>`).join("");
   const labels = spokes.map(({ short, label, anchor }) =>
     `<text x="${label.x}" y="${label.y}" text-anchor="${anchor}">${escape(short)}</text>`
   ).join("");
-  const ticks = showOpenChecks ? rings.map(({ label, tickY }) => `<text x="5" y="${tickY}">${label}</text>`).join("") : "";
+  const ticks = rings.map(({ label, tickY }) => `<text x="5" y="${tickY}">${label}</text>`).join("");
   const markers = showOpenChecks ? [first, second].map((library, index) => library.areas
     .filter(area => area.open)
     .map(({ point }) => `<circle class="open series-${index}" cx="${point.x}" cy="${point.y}" r="3.5"/>`)
     .join("")).join("") : "";
-  return `<svg viewBox="-201 -136 402 272" aria-hidden="true">
+  const accessibility = description ? `role="img" aria-label="${escape(description)}"` : 'aria-hidden="true"';
+  const outline = competitorOutline ? `
+    <defs><linearGradient id="competitor-spectrum">${competitorOutline.stops.map(({ color, offset }) =>
+      `<stop offset="${offset}" stop-color="${color}"/>`).join("")}</linearGradient></defs>
+    <polygon class="competitors" points="${competitorOutline.points}" fill="none" stroke="url(#competitor-spectrum)"/>` : "";
+  return `<svg viewBox="-201 -136 402 272" ${accessibility}>
     <g class="grid">${grid}${lines}</g>
+    ${outline}
     <polygon class="trace series-0" points="${first.points}"/>
     <polygon class="trace series-1" points="${second.points}"/>
-    ${markers}<g class="labels" dominant-baseline="central">${labels}</g>${ticks ? `<g class="ticks">${ticks}</g>` : ""}
+    ${markers}<g class="labels" dominant-baseline="central">${labels}</g><g class="ticks">${ticks}</g>
   </svg>`;
 }
 
@@ -41,28 +48,20 @@ function peerChart(peer) {
   const open = peer.areas.filter(area => area.open).map(area => `${area.short} (${area.open})`);
   return `<figure>
     <h3><a href="#profile-${peer.id}">${escape(peer.label)} · ${escape(peer.version)}</a></h3>
-    ${radar(world, world.reference, peer, true)}
+    ${radar(world, world.reference, peer, { showOpenChecks: true })}
     ${open.length ? `<figcaption>Open checks · ${escape(open.join(", "))}</figcaption>` : ""}
   </figure>`;
 }
 
-function printStars({ stars }) {
-  const symbols = stars.map(({ width }) =>
-    `<svg viewBox="0 0 20 20" aria-hidden="true"><svg width="${width}" height="20" overflow="hidden"><path d="${growth.starPath}"/></svg></svg>`
-  ).join("");
-  return `<span class="smtp-growth-stars" aria-hidden="true">${symbols || "0"}</span>`;
-}
-
 function growthChart(panel) {
-  const changes = panel.changes.map(({ short, before, after }) => `<span>
-    ${escape(short)} <strong class="smtp-growth-rating" role="img" aria-label="${before.label} to ${after.label}">
-      ${printStars(before)}<span aria-hidden="true">→</span>${printStars(after)}
-    </strong></span>`);
+  const changes = panel.changes.map(({ short, before, after }) => `${short}: ${before.label} to ${after.label}.`).join(" ");
+  const { competitorOutline } = panel;
+  const description = [panel.title, changes, competitorOutline?.summary].filter(Boolean).join(" ");
   return `<figure>
     <h3>${escape(panel.title)}</h3>
-    ${radar(growth, panel.after, panel.before, false)}
+    ${radar(growth, panel.after, panel.before, { description, competitorOutline })}
     ${legend(panel.after.name + " · " + panel.after.version, panel.before.name + " · " + panel.before.version)}
-    <figcaption class="growth-changes">${changes.join("")}</figcaption>
+    ${competitorOutline ? '<figcaption>The rainbow line shows the best <a href="#comparison-method">competitor</a> score on each spoke.</figcaption>' : ""}
   </figure>`;
 }
 
@@ -82,31 +81,46 @@ function printFinding({ task, evidence }) {
 
 function printArea(area) {
   const unverified = area.open ? ` · ${area.open} unverified` : "";
-  return `<h3>${escape(area.title)} · ${area.count}/${area.total}${unverified}</h3>
-    <table><thead><tr><th>Check</th><th>Finding</th><th>Evidence and application work</th></tr></thead>
-    <tbody>${area.cells.map(printFinding).join("")}</tbody></table>`;
+  const heading = `<tbody><tr><th colspan="3">${escape(area.title)} · ${area.count}/${area.total}${unverified}</th></tr>`;
+  return heading + area.cells.map(printFinding).join("") + "</tbody>";
+}
+
+function profilePage(profile, areas, first) {
+  const name = `${profile.label} · ${profile.version}`;
+  const link = new URL(profile.release, "https://www.simplejavamail.org");
+  const heading = `<h2><a href="${escape(link.href)}">${escape(name)}</a></h2>`;
+  const table = `<table><thead><tr><th>Check</th><th>Finding</th><th>Evidence and application work</th></tr></thead>
+    ${areas.map(printArea).join("")}</table>`;
+  const detail = first && profile.transfer.source
+    ? `<p><a href="${escape(profile.transfer.source)}">${escape(profile.transfer.label ?? "BDAT handling")}</a> · <a href="#smtp-commands">Compare SMTP exchanges</a></p>`
+    : "";
+  return page(heading + table + detail, first ? `id="profile-${profile.id}" data-profile` : "data-profile");
 }
 
 function renderSection(section) {
   if (section.startsWith("## Reading the comparison")) {
-    const methodology = section.replace(/^<!-- \/?smtp-comparison:summary -->\n/gm, "");
-    return page(markdown.render(methodology), 'id="comparison-method"');
+    return page(markdown.render(section), 'id="comparison-method"');
+  }
+  if (section.startsWith("## SMTP command comparison")) {
+    return page(markdown.render(section), 'id="smtp-commands"');
   }
   if (section.startsWith("## Radar profiles")) {
     const intro = section.split("<!-- smtp-comparison:radars -->")[0];
-    return Array.from({ length: Math.ceil(world.peers.length / 4) }, (_, index) => {
-      const peers = world.peers.slice(index * 4, index * 4 + 4);
+    const peers = allLibraries.filter(peer => peer.id !== world.reference.id);
+    const pages = Math.ceil(peers.length / 4);
+    return Array.from({ length: pages }, (_, index) => {
+      const start = Math.ceil(index * peers.length / pages);
+      const group = peers.slice(start, Math.ceil((index + 1) * peers.length / pages));
       return page(markdown.render(intro)
         + legend(`SJM ${world.reference.version}`, "Comparison stack")
-        + `<div class="charts charts--${peers.length}">${peers.map(peerChart).join("")}</div>`);
+        + `<div class="charts charts--${group.length}">${group.map(peerChart).join("")}</div>`);
     }).join("");
   }
-  const profile = world.libraries.find(library => section.startsWith(`## ${library.label} · ${library.version}\n`));
+  const profile = allLibraries.find(library => section.startsWith(`## ${library.label} · ${library.version}\n`));
   if (profile) {
-    const [intro] = section.split(/(?=^### )/m);
-    const first = markdown.render(intro) + profile.areas.slice(0, 4).map(printArea).join("");
-    const second = `<h2>${escape(profile.label)} · ${escape(profile.version)}</h2>` + profile.areas.slice(4).map(printArea).join("");
-    return page(first, `id="profile-${profile.id}" data-profile="${profile.id}"`) + page(second, "data-profile");
+    const split = Math.ceil(profile.areas.length / 2);
+    return profilePage(profile, profile.areas.slice(0, split), true)
+      + profilePage(profile, profile.areas.slice(split), false);
   }
   const growthHeading = "\n### Growth on the same checks\n";
   if (section.includes(growthHeading)) {
@@ -119,11 +133,10 @@ function renderSection(section) {
 }
 
 const style = readFileSync(new URL("./smtp-comparison-print.css", import.meta.url), "utf8");
-const ratingsStyle = readFileSync(new URL("../src/_includes/styles/smtp-growth-ratings.css", import.meta.url), "utf8");
 const title = "The world-class SMTP framework";
 const html = `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>${title}</title><style>${style}\n${ratingsStyle}</style></head>
+<head><meta charset="utf-8"><title>${title}</title><style>${style}</style></head>
 <body>
 ${sections.map(renderSection).join("\n")}
 </body>

@@ -17,11 +17,12 @@ import { provided, external, pipelineEvidence } from "../_lib/smtp-peers/evidenc
 const uncertain = "/analyzing-send-results.html#section-unknown-acceptance";
 const binaryMimeCheck = "https://github.com/bbottema/simple-java-mail/blob/a77c1c3d94563c43c4bed85ab78433feb2949322/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SmtpContentNegotiationCharacterizationTest.java#L278";
 const selectionNote = "I chose the checks and data points to make the comparison as fair as possible. I applied the same criteria to every stack and included tasks that other libraries handle better than Simple Java Mail.";
+const dispatchExample = { label: "Two dispatchers, one opening", url: "/smtp-libraries-across-languages.html#example-nodemailer" };
 
 const axes = [
   {
     id: "protocol", short: "SMTP", title: "SMTP protocol coverage",
-    note: "Four independently useful extensions earn credit here. PIPELINING groups envelope commands when the relay advertises support. BINARYMIME and BDAT carry an unencoded binary body. A client can do either without the other.",
+    note: "The four checks cover international addresses, delivery notifications, unencoded binary bodies and envelope PIPELINING. CHUNKING lets a client send MIME in BDAT chunks. Even a client that pipelines those chunks still needs BINARYMIME to send an unencoded binary body.",
     checks: [
       {
         key: "smtpUtf8",
@@ -63,6 +64,7 @@ const axes = [
   },
   {
     id: "workload", short: "Pooling", title: "Pooling and pacing",
+    note: "A pool with a limit of four live connections must make a fifth simultaneous sender wait or turn it away. Keeping four idle connections for reuse is a different promise. Dispatch covers when your application should fetch another job.",
     checks: [
       {
         key: "reuse",
@@ -75,9 +77,30 @@ const axes = [
         sjm: provided("SJM sending limits", "Set a message or recipient allowance per period. Mailers in one factory can share a rate group.", "/sending-and-execution.html#section-sending-limits"),
       },
       {
+        key: "connectionLimit",
+        title: "Cap simultaneous connections in a shared SMTP pool",
+        sjm: provided("SJM pool settings", "Set `withMaxSize` on the pool to bound open connections to the relay, including connections in use.", "/smtp-connection-pooling.html#option-mailer", [dispatchExample]),
+      },
+    ],
+  },
+  {
+    id: "dispatch", short: "Dispatch", title: "Dispatching jobs from a queue",
+    note: "Imagine Billing and Orders both want the last sending place. A signal lets a dispatcher check for room. A grant or a free worker lets it claim a job knowing it has a place. A shared policy decides which source gets a turn. Strict priority and turn-taking both count. A constantly busy high-priority queue can delay the other one indefinitely.",
+    checks: [
+      {
         key: "capacity",
-        title: "Notify an external queue when the pool has a free slot",
-        sjm: external("SJM async queue", "The dispatcher can inspect a queue snapshot and handle rejections. It decides when to claim another job.", "/debugging.html#section-async-queue"),
+        title: "Wake a producer when the SMTP pool has room",
+        sjm: provided("SJM capacity signals", "Use `onPoolCapacity` to wake your dispatcher before it reads the outbox. Recheck with `hasPoolCapacity()`.", "/sending-and-execution.html#section-pull-dispatch", [dispatchExample]),
+      },
+      {
+        key: "beforeClaim",
+        title: "Secure a worker or sending place before claiming a job",
+        sjm: provided("SJM grant callbacks", "A grant holds one place on a bounded Mailer while you prepare the email. You can also wait for a fresh pool check. SMTP connections stay available.", "/sending-and-execution.html#section-pool-grant"),
+      },
+      {
+        key: "shareTurns",
+        title: "Coordinate two sources sharing limited sending capacity",
+        sjm: provided("SJM listener turns", "Register both queues on one Mailer. Eligible listeners take turns receiving offers. Each can pause independently. Send order can differ.", "/sending-and-execution.html#section-sharing-a-mailer"),
       },
     ],
   },
@@ -160,6 +183,18 @@ const axes = [
     ],
   },
   {
+    id: "network", short: "Network", title: "Network routes and proxy authentication",
+    note: "Can two customers use different proxy credentials in the same process? The first two checks require settings on the client or its supported adapter. The third lets you supply a connection and keep the library’s SMTP and TLS handling in at least one TLS mode. Each route is assessed separately.",
+    checks: [
+      { key: "httpProxy", title: "Tunnel SMTP through an authenticated HTTP proxy",
+        sjm: angus.evidence.httpProxy },
+      { key: "socksAuth", title: "Set SOCKS5 credentials per client",
+        sjm: provided("SJM authenticated SOCKS5", "Give each Mailer its own proxy credentials. The optional module connects directly through the proxy without a local bridge or JVM-wide authenticator.", "/configuration.html#section-proxy-bridge-ports") },
+      { key: "customRoute", title: "Supply a socket, stream or dialer and retain SMTP and TLS",
+        sjm: provided("Angus transport socket", "Supply the transport socket factory through Session properties. Angus applies the TLS settings independently.", angus.evidence.customRoute.source) },
+    ],
+  },
+  {
     id: "tls", short: "TLS", title: "TLS to the submission relay",
     note: "The first check asks whether an application can require encryption. The second examines certificate checks on a TLS connection with ordinary settings. A client that needs an opt-in for those checks earns no default credit. The third requires a built-in list of current and next public keys alongside normal verification. A CA trust store, a whole-certificate fingerprint and an application-written verifier serve different purposes.",
     checks: [
@@ -176,27 +211,33 @@ const axes = [
 const sjm = {
   id: "sjm", name: "Simple Java Mail", ecosystem: "Java", version: "10.0.0",
   release: "/migration-notes-10.0.0.html",
+  transfer: angus.transfer,
   pipeline: {
-    status: "external",
-    text: "The proposed Angus path for the SJM 10.0.0 release profile is opt-in and awaits upstream merge and adoption. When enabled on an eligible connection and advertised by EHLO, it groups `MAIL FROM` and `RCPT TO`, then reads those replies before issuing `DATA`.",
+    status: "provided",
+    text: "SJM enables PIPELINING by default on Angus sessions it creates. Angus checks replies to `MAIL FROM` and `RCPT TO` before issuing `DATA` or the first `BDAT`. A supplied session keeps its setting unless explicitly overridden.",
     source: "https://github.com/eclipse-ee4j/angus-mail/pull/220",
-    label: "Angus proposal",
-    references: [{ label: "SJM integration issue", url: "https://github.com/bbottema/simple-java-mail/issues/699" }],
+    label: "Angus envelope PIPELINING",
+    references: [
+      { label: "SJM session defaults", url: "https://github.com/bbottema/simple-java-mail/blob/9aa8a08d8a86892e5c6aae70e7304d33458ada21/modules/simple-java-mail/src/test/java/org/simplejavamail/mailer/internal/SmtpPipeliningConfigurationTest.java#L28-L76" },
+    ],
   },
   evidence: Object.fromEntries(axes.flatMap(axis => axis.checks.map(check => [check.key, check.sjm]))),
 };
 
-// The Journal projects the 10.0.0 release with the upstream change included.
-// Keep the assessed profiles separate until the corresponding versions provide it.
-const pipelineAtRelease = { ...sjm.pipeline, status: "provided" };
-const angusForSjm10 = {
-  ...angus,
-  pipeline: pipelineAtRelease,
-};
-const sjmForRelease = {
-  ...sjm,
-  pipeline: pipelineAtRelease,
-};
+// Read the first and last columns from the scored evidence to keep the detailed comparison in sync.
+const commandColumns = ["Envelope PIPELINING", "DATA in the group", "CHUNKING via BDAT", "Pipelined BDAT chunks", "BINARYMIME"];
+
+function commandDetails({ pipeline, transfer, evidence }) {
+  const support = status => status === "open" ? null : status === "provided";
+  const cells = [
+    support(pipeline.status), transfer.groupsData, transfer.chunking, transfer.pipelinesChunks,
+    support(evidence.binaryMime.status),
+  ];
+  return cells.map((value, index) => {
+    if (value === undefined) throw new Error(`Missing comparison for ${commandColumns[index]}`);
+    return { label: commandColumns[index], value: value === null ? "Unverified" : value ? "Yes" : "No" };
+  });
+}
 
 const ringSpacing = 34;
 function radarPoint(axisIndex, radius) {
@@ -236,7 +277,7 @@ function scoreLibrary(library) {
       open: cells.filter(cell => cell.evidence.status === "open").length,
     };
   });
-  return { ...library, areas, points: polygon(areas.map(area => area.fraction)) };
+  return { ...library, areas, commands: commandDetails(library), points: polygon(areas.map(area => area.fraction)) };
 }
 
 const spokes = axes.map((axis, index) => {
@@ -260,20 +301,20 @@ function buildComparison(reference, peers, selected) {
   });
   const scoredSpokes = spokes.map((spoke, index) => ({
     ...spoke,
-    pipelineLibraries: spoke.id === "protocol" ? libraries.filter(library => library.pipeline) : [],
+    pipelineLibraries: spoke.id === "protocol" ? libraries : [],
+    commandColumns,
     rows: libraries.map(library => ({ library, cells: library.areas[index].cells })),
   }));
-  return { reference: libraries[0], libraries, peers: libraries.slice(1), spokes: scoredSpokes, rings, selectionNote };
+  return {
+    reference: libraries[0], libraries, peers: libraries.slice(1), spokes: scoredSpokes, rings, selectionNote,
+    checkCount: spokes.reduce((total, area) => total + area.checks.length, 0),
+  };
 }
 
 function growthRating({ count, total, fraction }) {
   const score = 3 * fraction;
-  const stars = Array.from({ length: Math.ceil(score) }, (_, index) => ({
-    width: Number((20 * Math.min(1, score - index)).toFixed(3)),
-  }));
   return {
     checks: count + "/" + total,
-    stars,
     label: Number(score.toFixed(2)) + (score === 1 ? " star" : " stars"),
   };
 }
@@ -312,25 +353,29 @@ const world = {
 };
 const java = buildComparison(angus, [springMail, commonsEmail, sjm, vertx, chilkat], [springMail, commonsEmail, sjm]);
 
-const competitors = [...world.peers, ...java.libraries.filter(library => library.id !== sjm.id)];
+const allLibraries = [...world.libraries, ...java.libraries.filter(lib => !world.libraries.some(peer => peer.id === lib.id))];
+const competitors = allLibraries.filter(library => library.id !== sjm.id);
 const highestScores = world.reference.areas.map(({ short, total }, index) => ({
   short, total, count: Math.max(...competitors.map(library => library.areas[index].count)),
 }));
 const competitorOutline = {
   points: polygon(highestScores.map(({ count, total }) => count / total)),
   summary: highestScores.map(({ short, count, total }) => `${short} ${count} of ${total}`).join(", "),
+  stops: ["#d4354b", "#c46805", "#987600", "#168151", "#087c99", "#4777d7", "#9854c7"]
+    .map((color, i, colors) => ({ color, offset: Math.round(100 * i / (colors.length - 1)) + "%" })),
 };
 
 export default {
   world,
   java,
+  allLibraries,
+  commandColumns,
   growth: {
     rings,
     spokes,
-    starPath: "M10 0 12.35 6.76 19.51 6.91 13.8 11.24 15.88 18.09 10 14 4.12 18.09 6.2 11.24 0.49 6.91 7.65 6.76Z",
     panels: [
-      { ...growthPanel("Simple Java Mail", "SJM <10", sjm9, "SJM ≥10", sjmForRelease), competitorOutline },
-      growthPanel("Eclipse Angus", "Angus before", angus205, "Angus after", angusForSjm10, "with SJM 10"),
+      { ...growthPanel("Simple Java Mail", "SJM <10", sjm9, "SJM ≥10", sjm), competitorOutline },
+      growthPanel("Eclipse Angus", "Angus before", angus205, "Angus after", angus, "with SJM 10"),
     ],
   },
 };

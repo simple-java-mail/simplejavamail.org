@@ -191,6 +191,7 @@
 }
 .world-scores {
   thead th:first-child { width: 20%; }
+  th, td { padding-inline: 0.3rem; }
   thead th:not(:first-child), td { text-align: center; }
   th, td { vertical-align: middle; }
   .world-swatch { margin-right: 0.25rem; }
@@ -262,6 +263,16 @@
 .world-checks { scroll-margin-top: 2.8rem; }
 .world-checks tr[id] { scroll-margin-top: 6rem; }
 .world-checks tr:target { background: color-mix(in srgb, var(--trace) 8%, @surface); }
+.world-protocol {
+  thead th:not(:first-child), tbody tr:first-child td { text-align: center; }
+  tbody tr:first-child > * { border-bottom: 0; padding-bottom: 0.3rem; }
+  tbody th { font-weight: 600; }
+  .world-protocol-value { color: @steel; }
+  .world-protocol-value.is-supported { color: @teal-deep; font-weight: 600; }
+  .world-protocol-detail td { padding-top: 0; }
+  .world-sources { margin-top: 0.25rem; }
+  + .world-context { margin-top: @space-sm; }
+}
 .world-status {
   display: inline-flex;
   align-items: center;
@@ -274,10 +285,15 @@
   &--provided::before { background: currentColor; }
   &--open::before { border-style: dashed; }
 }
-.world-spoke h3 { margin: @space-md @space-sm 0; font-size: 1.15rem; }
+.world-spoke h3, .world-story h3 { margin: @space-md @space-sm 0; font-size: 1.15rem; }
 .world-context { margin: 0.3rem @space-sm @space-sm; color: @steel; font-size: 0.9rem; }
 .world-story summary span + span, .world-story summary small { color: @steel; font-size: 0.9rem; font-weight: 400; }
 .world-situations thead th:first-child { width: 30%; }
+.world-dispatch {
+  thead th:first-child { width: 24%; }
+  code { white-space: normal; }
+  + .world-context { margin-top: @space-sm; }
+}
 .world-sources { display: flex; flex-wrap: wrap; gap: 0.1rem @space-sm; }
 .world-method {
   max-width: 80ch;
@@ -300,25 +316,39 @@
   .world-radar { border-inline-start: 0; border-top: 1px solid @line; }
 }
 
+@media (max-width: 1120px) {
+  .world-scores, .world-scores tbody, .world-scores th, .world-scores td { display: block; }
+  .world-scores thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .world-scores tbody tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: @space-xs; padding: @space-sm; border-bottom: 1px solid @line; }
+  .world-scores tbody th, .world-scores td { padding: 0; border: 0; }
+  .world-scores tbody th { grid-column: 1 / -1; }
+  .world-scores td { text-align: left; }
+  .world-score { width: 100%; padding-block: 0.2rem; }
+  .world-score .world-mobile-label { display: block; color: @steel; font-size: 0.77rem; font-weight: 600; }
+}
+
 @media (max-width: 680px) {
   .world-picker { margin: @space-sm; }
   .world-option { grid-template: "check name" auto "key language" auto / 1.3rem minmax(0, 1fr); column-gap: 0.4rem; padding: 0.45rem; }
   .world-option input { justify-self: center; }
   .world-option .world-swatch { width: 1.3rem; }
   .world-radar { padding: @space-sm 0.4rem; }
-  .world-axis { font-size: 15px; }
+  .world-axis { font-size: 14px; }
   .world-table, .world-table tbody, .world-table tr, .world-table td, .world-table th { display: block; }
   .world-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .world-table tbody tr { padding: @space-sm; border-bottom: 1px solid @line; }
   .world-table tbody th, .world-table td { padding: 0; border: 0; }
   .world-table .world-mobile-label { display: block; margin-bottom: 0.18rem; font-weight: 600; }
-  .world-scores tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: @space-xs; }
-  .world-scores tbody th { grid-column: 1 / -1; }
-  .world-scores td { text-align: left; }
-  .world-score { width: 100%; padding-block: 0.2rem; }
-  .world-score .world-mobile-label { color: @steel; font-size: 0.77rem; font-weight: 400; }
-  .world-protocol td, .world-situations td { margin-top: @space-sm; }
+  .world-scores tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .world-protocol td, .world-situations td, .world-dispatch td { margin-top: @space-sm; }
+  .world-dispatch .world-mobile-label { color: @steel; font-size: 0.8rem; }
   .world-protocol th small { display: inline; }
+  .world-protocol tbody tr:first-child {
+    border-bottom: none;
+    padding-bottom: 0;
+    td { display: flex; justify-content: space-between; gap: @space-xs; text-align: left; margin-top: 0.2rem; }
+  }
+  .world-protocol .world-protocol-detail td { margin-top: 0; }
   .world-checks {
     background: transparent;
 
