@@ -22,7 +22,10 @@ for (const [directory, preview] of [[previewDirectory, true], [productionDirecto
   const journal = read("engineering-journal.html");
   const feed = read("journal/feed.xml");
   assert.doesNotMatch(journal, /href="\/case-studies\/[^"#]+\.html/);
-  assert.doesNotMatch(feed, /\/case-studies\/|when-one-email-becomes-a-million/);
+  // An article can link to a case study. Only its RSS link and GUID identify the entry itself.
+  const entryUrls = [...feed.matchAll(/<(?:link|guid)\b[^>]*>([^<]+)<\//g)].map((match) => match[1]);
+  assert.ok(entryUrls.some((url) => url.includes("/journal/")), "Expected Journal entries in the feed");
+  for (const url of entryUrls) assert.doesNotMatch(url, /\/case-studies\/|when-one-email-becomes-a-million/);
   const index = read("case-studies.html");
   const home = read("index.html");
   const sitemap = read("sitemap.xml");
