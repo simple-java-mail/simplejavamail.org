@@ -2630,10 +2630,11 @@ Transport.send(message);</code></pre>
   <a href="#async-shutdown" id="async-shutdown" class="section-link h2">&sect;</a>
   <h2><code>Mailer.close()</code> drains accepted sends</h2>
   <section>
-    <p>A worker has accepted an invoice email just as the application starts shutting down. Call <code>mailer.close()</code>
-      on the shutdown thread to wait for queued and active sends. To start cleanup and wait later, replace
-      <code>shutdownConnectionPool()</code> with <code>closeAsync()</code>. It closes the whole Mailer, including when pooling is disabled.</p>
-    <p><strong>Reject new sends &rarr; finish accepted sends &rarr; release owned resources.</strong></p>
+    <p>If your application calls <code>shutdownConnectionPool()</code>, replace it with <code>closeAsync()</code>
+      and recompile. This closes the whole Mailer, even without a connection pool.
+      Use <code>close()</code> if your application can wait here, including in try-with-resources.</p>
+    <p>For example, if you stop a billing service just after it queues an invoice, the Mailer refuses
+      new sends and lets that invoice finish before releasing its resources.</p>
 <pre><code class="language-java">MailSend&lt;MailSubmissionReceipt&gt; send = mailer.async().sendMail(invoice);
 
 // On the application shutdown thread
@@ -2641,23 +2642,21 @@ CompletableFuture&lt;Void&gt; cleanup = mailer.closeAsync();
 // Run independent shutdown work here if needed.
 cleanup.get();
 MailSubmissionReceipt receipt = send.getCompletion().get();</code></pre>
-    <p>Keep both futures if you need both answers. <code>cleanup</code> reports whether shutdown finished successfully.
-      The send’s completion gives you its receipt or failure. An existing <code>Future&lt;Void&gt;</code> variable can still hold
-      the cleanup future. Recompile integrations against the new API.</p>
+    <p>The cleanup future tells you when it’s safe to reuse the Session. The send’s completion tells you what
+      happened to the invoice. An existing <code>Future&lt;Void&gt;</code> variable can still hold the cleanup future.</p>
 
     <details class="doc-disclosure">
-      <summary>Callbacks, supplied executors and connection tests</summary>
-      <p>Wait on your application’s shutdown thread. A blocking <code>close()</code> now throws <code>IllegalStateException</code>
-        if the caller would wait for its own work. This can also happen when closing another Mailer would occupy the last
-        shared worker it needs, or make callbacks on that executor wait on each other. In a callback, call
-        <code>closeAsync()</code> and return before waiting elsewhere.</p>
-      <p>If a pooled connection’s token supplier or provider calls <code>close()</code> on another Mailer, move the
-        wait out of that callback too. During worker registration, pool setup, validation, abort or cleanup, blocking close now throws
-        <code>IllegalStateException</code> for any Mailer or standalone batch executor whose shutdown is unfinished.
-        Use <code>mailer.closeAsync()</code> or <code>batch.shutdown()</code> and let the application wait elsewhere.</p>
-      <p>Shutdown also drains synchronous sends and this Mailer’s work on a supplied executor. Your application closes that
-        executor separately after its users finish. Accepted sends keep their existing deadlines. Run connection tests before
-        shutdown. A queued async test that starts after closing is rejected, so use a new Mailer for future tests.</p>
+      <summary>What if I close a Mailer inside a callback?</summary>
+      <p>Call <code>closeAsync()</code> and return. Wait elsewhere. A blocking <code>close()</code> now throws
+        <code>IllegalStateException</code> if the Mailer detects that cleanup needs your callback to finish.
+        This includes waits between Mailers that would tie up the last shared worker or leave callbacks waiting for each other.</p>
+      <p>If a pool calls your code while registering workers or opening, checking, stopping or closing a connection,
+        the restriction applies to <em>any</em> Mailer or standalone batch executor with unfinished shutdown.
+        Use <code>mailer.closeAsync()</code> or <code>batch.shutdown()</code> even for a different instance.</p>
+      <p>Shutdown now waits for synchronous sends and for this Mailer’s work on a supplied executor.
+        Keep that executor running until its users finish, then close it yourself. Accepted sends keep their
+        deadlines. Running connection checks can finish. A queued check that starts after shutdown begins
+        fails without connecting.</p>
     </details>
     <details class="doc-disclosure">
       <summary>Checked exceptions and cleanup futures</summary>
@@ -2670,17 +2669,17 @@ MailSubmissionReceipt receipt = send.getCompletion().get();</code></pre>
     </details>
     <details class="doc-disclosure">
       <summary>Shutdown for a standalone BatchTransportExecutor</summary>
-      <p>Use <code>shutdown()</code> to drain work and <code>shutdownNow()</code> to request forced shutdown. Both keep
-        their names and types. In 9.3.6 they shared a mutable future. Each call now returns an independent view.
-        Cancellation, manual completion, <code>orTimeout(...)</code> and <code>completeOnTimeout(...)</code> leave actual cleanup running,
-        and a later <code>close()</code> waits for it. An <code>Error</code> starting a send worker still propagates. Graceful shutdown
-        can then skip the operation that never started. If the dedicated cleanup thread fails to start, its shutdown futures fail.
-        Call shutdown again to retry cleanup on the closed facade.</p>
-      <p>Wait for shutdown on the application thread. A blocking close from a supplied executor while it still owes the task,
-        from the task itself or from an inline completion callback throws
-        <code>IllegalStateException</code> before shutdown begins. In particular, <code>thenRun(batch::close)</code> can execute on the
-        worker that completes the task. Use <code>shutdown()</code> or <code>shutdownNow()</code> in the callback and return.
-        The owner of a supplied executor closes it separately. See <a href="smtp-connection-pooling.html#option-batch-facade">standalone pooling</a>.</p>
+      <p>In 9.3.6, <code>shutdown()</code> and <code>shutdownNow()</code> shared a mutable future. They now
+        return separate futures for the same cleanup. If you cancel, complete or time out one of them,
+        cleanup continues. A later <code>close()</code> waits for it.</p>
+      <p>Replace <code>thenRun(batch::close)</code> with a call to <code>batch.shutdown()</code> and wait
+        outside the callback. A completion callback can run on the very worker needed to finish the operation.
+        A blocking close now throws <code>IllegalStateException</code> in that case, as well as inside
+        the operation or while your executor is accepting it.</p>
+      <p>If a worker fails to start with an <code>Error</code>, you still receive the error and shutdown
+        no longer waits for the missing operation. If the cleanup thread could not start, the future reports
+        the failure. Call <code>shutdown()</code> again to retry cleanup. Your executor stays under your control.
+        See <a href="smtp-connection-pooling.html#option-batch-facade">standalone pooling</a>.</p>
     </details>
     <p>See <a href="sending-and-execution.html#section-mailer-lifecycle">Mailer lifecycle and resource ownership</a> for the full shutdown contract.</p>
   </section>

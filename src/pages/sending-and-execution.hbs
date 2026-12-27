@@ -315,14 +315,9 @@ try (var place = available.get()) {
       can still use every connection. This works with a bounded or unbounded queue and requires pooled SMTP.
       To be called as soon as room returns, <a href="#section-pool-grant">register a listener</a>.</p>
     <h3>When a quick check is enough</h3>
-    <p>Say a cancelled invoice leaves the queue while an earlier result callback is still busy. The Mailer keeps
-      that invoice’s place until reporting starts. The same applies if a retry gets a place but its worker
-      fails to start. In both cases the place becomes available as soon as the executor lets go and the
-      completion worker picks up the result. Your own result callback can still be running.
-      Check <a href="/debugging.html#section-async-queue"><code>getPendingCompletionCount()</code></a> if a queue
-      looks empty but a new send or reservation has to wait.</p>
-    <p>Use <code>mailer.capacity()</code> to check for room or register a listener. You can keep this view and share it
-      with other threads. Each check reads current availability.</p>
+    <p>If your newsletter service fetches addresses a page at a time, check for room before loading the next page.
+      To hold a place while you prepare an email, use a reservation.</p>
+    <p>You can share <code>mailer.capacity()</code> across threads. Each check tells you what’s available now.</p>
     <p><code>mailer.capacity().hasAsyncCapacity()</code> tells you whether the built-in executor could accept another operation now.
       <code>mailer.capacity().hasPoolCapacity()</code> checks whether an eligible pool can reuse a connection or start opening one.
       A cold pool can say yes before it has opened its first connection. Setup can still take time or fail.
@@ -334,10 +329,12 @@ try (var place = available.get()) {
     <p>Waiting sends and reservations take turns in arrival order. That order determines who gets a place.
       The time each email takes to prepare, connect and send can change the order in which they finish.
       A delayed retry releases its worker and competes for a new turn when due. It cannot take a reserved place.</p>
-    <p>A normal shortage returns an empty reservation result. Closing admission rejects waiters with
-      <code>MailSendRejectedException</code>. Using a revoked or expired place reports <code>EXECUTOR_SHUT_DOWN</code>
-      or <code>RESERVATION_EXPIRED</code> through the send handle and result observer. Reusing a place throws
-      <code>IllegalStateException</code>. The <a href="debugging.html#section-async-queue">queue snapshot</a> shows how many places are held.</p>
+    <p>If there’s no room, an immediate reservation request returns empty. If the Mailer starts closing,
+      callers still waiting for a place get <code>MailSendRejectedException</code>. Sending with a revoked
+      or expired place reports <code>EXECUTOR_SHUT_DOWN</code> or <code>RESERVATION_EXPIRED</code> through
+      the send handle and result observer. Reusing a place throws <code>IllegalStateException</code>.</p>
+    <p>If the queue looks empty but the Mailer still has no room, check
+      <a href="/debugging.html#section-async-queue">reserved places and pending results</a>.</p>
   </div>
 </section>
 
@@ -564,25 +561,16 @@ PullResult sendNextReply(AdmissionGrant grant) {
     With a signal, both dispatchers could start fetching a job before either submits an email.
     With grants, only one of them can use that place. Say Billing gets it. Orders leaves the confirmation
     in storage while Billing signs the invoice.</p>
-  <p>If Orders finds the last place occupied, it keeps its turn when that place opens. Billing cannot
-    take the next turn just because its check came a moment later. If Billing’s executor queues
-    a callback, Orders can still start. A grant task joins the same waiting line as ordinary sends and
-    reservations when it runs. The order of SMTP submissions can differ.</p>
-  <p>Registrations share a small group of callback workers. This keeps a single opening from starting hundreds
-    of threads. If every worker is signing a PDF, other callbacks wait. Give slow jobs their own workers with
-    <code>withExecutor(...)</code>. Once your executor accepts the task and returns, the Mailer’s worker is free.
-    If your executor runs the task inline, that worker stays busy.</p>
-  <p>Suppose Billing also waits for a connection, while Orders can prepare ahead. Orders can start
-    during the pool lookup. If the pool was busy, Billing gets another chance as soon as its turn comes
-    around and an eligible pool reports room. This keeps Orders from taking every opening while Billing
-    waits for another lookup.</p>
-  <p>Billing’s task checks the current route again before it calls your handler. If another sender took
-    the connection, the Mailer gives the place back and leaves the invoice in your outbox.
-    The dispatchers take turns getting offers. They still compete for connections and can send different numbers of emails.</p>
-  <p>If that recheck throws, Billing has yet to read the outbox. The Mailer returns any grant and tries again
-    when the pool changes or you call <code>wakeUp()</code>. Once Billing actually reports an empty outbox,
-    only a new <code>wakeUp()</code> asks it to read again. This holds even with parallel handlers.
-    If one task is rejected and another fails its pool check, a free worker alone won’t restart the failed check.</p>
+  <p>Orders gets a turn when room returns, even if Billing keeps asking. A callback waiting on your
+    executor doesn’t take a place. When it runs, its request joins ordinary sends and reservations
+    in arrival order. The emails can still go out in a different order.</p>
+  <p>If Billing also needs a free connection, Orders can keep preparing confirmations during the pool check.
+    Billing gets another chance when the pool reports room. If someone takes the connection before
+    Billing’s callback starts, the invoice stays in storage. Taking turns gives both dispatchers a chance
+    without promising either of them half the sends.</p>
+  <p>Signing several PDFs can keep other callbacks waiting. Give Billing its own executor with
+    <code>withExecutor(...)</code> if that matters. Choose one that queues work for its own threads.
+    An executor that runs the callback immediately still holds up the Mailer’s callback thread.</p>
   <h3 id="section-retry-contention">What happens when a retry needs the same worker?</h3>
   <p>Suppose the relay temporarily refuses an entire invoice and the
     <a href="/mail-send-retries.html#section-safety">retry policy</a> allows another attempt in thirty seconds.
@@ -597,20 +585,23 @@ PullResult sendNextReply(AdmissionGrant grant) {
     If a grant handler throws, first reconcile any job it claimed. Then call <code>invoices.wakeUp()</code>.
     An email already submitted keeps its own result. If your executor rejects a callback before it runs, SJM logs a warning.
     A fresh capacity signal or a call to <code>wakeUp()</code> from your outbox poller can offer another turn.</p>
-  <p>Resuming after a pause checks this listener’s capacity again, even if the last pool check failed
-    or its executor refused the callback. If the handler found the outbox empty, it still needs
-    <code>wakeUp()</code> when work arrives. A wake during the pause counts.</p>
-  <p>Keep a supplied callback executor running and have it throw on rejection, for example with
-    <code>ThreadPoolExecutor.AbortPolicy</code>. Silently dropping a callback leaves its slot occupied until
-    the registration closes. A task still queued when you pause skips the handler even if you have since
-    resumed. It counts against the parallelism limit until it runs or the executor rejects it.</p>
-  <p>Give callbacks their own executor if you supply one. A callback that runs on its own Mailer’s send worker
-    could end up waiting for itself. The Mailer detects this even through a wrapper and retires the registration.</p>
-  <p>If the pool has room but the grant has already expired, the Mailer skips the callback and logs a warning.
-    Check the expiry interval before calling <code>wakeUp()</code>. This also applies to a grant without a pool check.
-    If the place expires while you prepare a job or initialize its handlers, the send reports
-    <code>RESERVATION_EXPIRED</code> and your application still owns that job. A caller waiting for the place
-    can take it as soon as the interval has passed, even if the expiry timer is busy.</p>
+  <p>If a pool check fails, the job is still in the outbox. The Mailer tries again when the pool changes,
+    you resume after a pause or you call <code>wakeUp()</code>. If a handler actually found the outbox
+    empty, call <code>wakeUp()</code> when work arrives. A wake-up during a pause counts too.</p>
+  <details class="doc-disclosure">
+    <summary>What if I supply an executor or set a time limit on the grant?</summary>
+    <p>Use a separate executor for callbacks. Have it run every task it accepts and throw on rejection,
+      for example with <code>ThreadPoolExecutor.AbortPolicy</code>. Silently dropping a task uses up
+      one of your callback slots. A task still queued when you pause skips the handler even if you
+      resume first. It counts toward the limit until the executor runs or rejects it.</p>
+    <p>If a wrapper runs your callback on the Mailer’s own send worker, the Mailer closes that
+      registration before calling the handler. Otherwise the callback could end up waiting for itself.</p>
+    <p>If a grant expires during preparation, including creation of the send handlers, the send reports
+      <code>RESERVATION_EXPIRED</code>. Your application still owns the job. If it expires before
+      the callback starts, the Mailer normally skips the callback and logs a warning. Check the time limit
+      before calling <code>wakeUp()</code>. If the pool filled up during the check, the Mailer automatically
+      offers a new grant when room returns.</p>
+  </details>
   <p>When the database comes back, check any unfinished attempts before waking the listener.
     A wake only asks the handler to look for eligible rows. Keep the
     <a href="/integration-toolbox.html#section-track-claim">claim token with each result</a> so a late update
@@ -619,27 +610,23 @@ PullResult sendNextReply(AdmissionGrant grant) {
     dispatcher stops so it can release the old registration. If you use a stable route like
     <a href="/patterns/relaydesk.html#follow-one-job">RelayDesk</a>, forward events to its current registration
     and call <code>resume()</code> once you’ve published the new paused registration.</p>
-  <p>Call <code>invoices.close()</code> to stop new callbacks immediately. If you’re replacing credentials,
-    give the last invoice time to finish signing and reach the old Mailer before closing it.
-    In this example Billing owns the Mailer. On a shared Mailer, retire all its producers first.</p>
-<pre><code class="language-java">arrivals.close(); // Unsubscribe from the outbox.
+  <p>Suppose you’re changing Billing’s credentials while a handler is signing an invoice.
+    <code>invoices.close()</code> stops new callbacks immediately and lets that handler continue.
+    Use <code>invoices.closeAsync()</code> to find out when it’s safe to close the old Mailer.</p>
+<pre><code class="language-java">arrivals.close(); // Stop receiving new jobs from the outbox.
 var retired = invoices.closeAsync()
     .thenCompose(ignored -&gt; mailer.closeAsync());</code></pre>
   <ol>
-    <li><strong>Retire the listener.</strong> When <code>invoices.closeAsync()</code> completes, every handler
-      has returned or thrown and the registration holds no unused place. This includes a place won just before
-      the handler could start. A task left on your executor can no longer enter the handler or delay retirement.</li>
-    <li><strong>Drain the Mailer.</strong> A grant already used belongs to its send. The combined future above
-      waits for those sends, their retries and Mailer cleanup.</li>
+    <li><strong>Stop the listener.</strong> The first future completes when running handlers have finished
+      and all unused places are back. A callback still queued on your executor can no longer start or delay closure.
+      If several dispatchers share this Mailer, stop all of them first.</li>
+    <li><strong>Close the Mailer.</strong> The combined future waits for accepted sends, their retries
+      and cleanup. Closing the Mailer directly would revoke the place held for that invoice.</li>
     <li><strong>Finish your writes.</strong> Wait for the <a href="/integration-toolbox.html#section-track-claim">storage tasks</a>
       that save the outcomes before shutting down the database.</li>
   </ol>
-  <p>A handler can request closure but cannot wait for itself. Release any lock the handler needs before waiting.
-    An executor or rejection handler involved in a send can also hold up the Mailers on its failover route.
-    The Mailer rejects a blocking <code>close()</code> when it detects this self-wait. Start cleanup with
-    <code>closeAsync()</code> and let the callback return.</p>
-  <p>Closing the Mailer directly retires every registration and revokes unused places immediately.
-    Use that route when you want to stop admission even if a dispatcher is preparing a job.</p>
+  <p>A callback can <a href="#section-mailer-lifecycle">start shutdown</a> and return. Wait outside the
+    callback, after releasing any locks it needs.</p>
   <div class="doc-table-wrap" tabindex="0" aria-label="Capacity support by executor and transport"><table>
     <thead><tr><th>Mailer setup</th><th>Checks and general notifications</th><th>Single-job grants</th></tr></thead>
     <tbody>
@@ -1251,8 +1238,8 @@ completedAt  → Record the terminal result</code></pre>
     .withResultObserver(new MetricsMailSendObserver())
     .build());</code></pre>
 
-    <p>If the callback publishes an audit event to a broker, pass an executor. Simple Java Mail attempts one handoff before the send completes.
-      Track the broker acknowledgement separately.</p>
+    <p>If your observer publishes audit events to a broker, give it an executor. The Mailer tries to submit the
+      notification before the send completes. Your application still needs to check that the broker received it.</p>
 <pre><code class="language-java">ExecutorService observationWorkers = Executors.newFixedThreadPool(2);
 Mailer mailer = mail.mailerBuilder()
     .withSendHandlers(MailSendHandlers.builder().withResultObserver(outcome -&gt; auditQueue.publish(outcome), observationWorkers).build())
@@ -1263,26 +1250,31 @@ Mailer mailer = mail.mailerBuilder()
 MailSend&lt;MailSubmissionReceipt&gt; send = mailer.async().sendMail(email);
 send.getCompletion().join();
 
-mailer.close();              // finishes SJM work and handoff attempts
+mailer.close();                // No more results to submit to the executor.
 observationWorkers.shutdown(); // application owns this executor
 // Await its termination if this application needs all callbacks to finish.
 // Await downstream acknowledgements separately if your workflow needs them.</code></pre>
-    <p>Your application owns the supplied executor, its queue and shutdown, and the audit event’s persistence and delivery.</p>
+    <p>Keep your executor running until the <a href="#section-mailer-lifecycle">Mailer closes</a>.
+      Then let the queued notifications finish before closing the resources they use.</p>
 <details class="doc-disclosure">
-  <summary>Callback threads, rejection and executor policies</summary>
-<p>Either overload replaces the whole registration; the one-argument overload restores inline dispatch.
-      These methods belong to <code>MailSendHandlers.builder()</code>; install the immutable group with <code>withSendHandlers(...)</code>.
-      These are runtime Java integrations, not properties or CLI values, and they are not exposed through OperationalConfig.</p>
-    <p>Default callback threads are the calling thread for synchronous sends and preparation/admission failures, the send worker for running async
-      work, and a private Mailer completion worker for cancelled/expired work that never started. Different sends can notify concurrently.
-      A slow inline callback or completion continuation can delay other terminal notifications on that private worker, but not their deadline signals.</p>
-    <p>The executor overload uses the application executor's actual policy. A direct executor or CallerRunsPolicy can still execute inline;
-      a blocking execute() can delay handoff. Rejected handoffs are logged as undelivered notifications, without retry or inline fallback.
-      A silent-discard executor cannot report a lost notification. Callback RuntimeExceptions are logged and ignored in both modes.</p>
-<p>Outcomes are frozen before either callback execution or handoff.
-      For updates during a send, use the separate <a href="/analyzing-send-results.html#section-live-progress">live-progress observer</a>.
-      Its dispatcher keeps callbacks off send threads even with an inline executor. Updates can be coalesced or dropped.</p>    <p>The manual <a href="https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/modules/simple-java-mail/src/test/java/demo/MailSendExecutionDemoApp.java">MailSendExecutionDemoApp</a>
-      requests cancellation and uses an executor-backed observer. It awaits send completion and observer aggregation separately.</p>
+  <summary>Can an observer delay sending?</summary>
+    <p>Yes. By default, the thread finishing a send calls your observer. A full queue can trigger it
+      before <code>sendMail()</code> returns. A cancelled or expired email can report on a different thread.
+      A slow callback can delay later notifications even though their deadlines still apply.
+      Different sends can also call you at the same time, so keep the observer thread-safe.</p>
+    <p>Use an executor that runs the work separately. A direct executor or <code>CallerRunsPolicy</code>
+      can still run the observer on the sending thread. An executor that blocks can also delay the send.</p>
+    <p>If your executor rejects a notification, the Mailer logs it and skips that notification.
+      An executor that silently drops tasks gives the Mailer no way to warn you. A runtime exception from
+      the observer is logged and leaves the result unchanged.</p>
+    <p>Calling <code>withResultObserver(...)</code> again replaces your previous result observer.
+      The one-argument form runs it inline. Configure callbacks in Java through
+      <code>MailSendHandlers.builder()</code> and <code>withSendHandlers(...)</code>.
+      They are absent from properties, the CLI and <code>OperationalConfig</code>.</p>
+    <p>Use a <a href="/analyzing-send-results.html#section-live-progress">progress observer</a> for updates
+      during a send. Progress runs separately even with a direct executor. Updates can be combined or dropped.</p>
+    <p>The <a href="https://github.com/bbottema/simple-java-mail/blob/codex/10.0.0/modules/simple-java-mail/src/test/java/demo/MailSendExecutionDemoApp.java">MailSendExecutionDemoApp</a>
+      shows how to request cancellation and wait separately for the send and for the observer to finish.</p>
 </details>
 
   </div></section>
@@ -1295,10 +1287,11 @@ observationWorkers.shutdown(); // application owns this executor
     .withProgressObserver(progress -&gt; dashboard.update(sendId, progress))
     .withResultObserver(outcome -&gt; audit.record(sendId, outcome))
     .build());</code></pre>
-    <p>Fixed handlers and factory-produced handlers both receive notifications, fixed first, with callback failures isolated independently.
-      For a single send the factory runs on the caller thread; lazy batches invoke it only for each reached Email on the executing thread.
-      Rehearsals and connection tests do not invoke it. A factory exception or null result stops that email before submission; fixed handlers
-      and enabled telemetry can still report a factory failure once an ID exists.</p>
+    <p>The Mailer calls or schedules your shared observers first. If one fails, the others can still run.
+      For a single send the factory runs on your thread. A batch calls it as each email is reached.
+      Rehearsals and connection checks skip it.</p>
+    <p>If the factory throws or returns <code>null</code>, that email stays unsent. Shared observers
+      and enabled telemetry can still report the failure using the ID already assigned.</p>
     <p><code>withSendIdGenerator(...)</code> replaces the UUID generator when your application owns send identities. It must be thread-safe and
       return unique, non-null IDs. Generation failure stops the send without an observation ID. Keep the default when no custom identity is needed.</p>
     <p>Use a group's <code>toBuilder()</code> to edit result or progress registration independently, then supply the rebuilt group.
@@ -1371,9 +1364,9 @@ observationWorkers.shutdown(); // application owns this executor
       <p>Progress is lossy: updates can be combined or dropped and can arrive after the terminal outcome.
         Use the full outcome and any receipt to decide what happened, and do not require every progress stage to arrive.
         Reusing a business job ID in another call still creates another observation UUID.</p>
-      <p>The executor belongs to the application. Closing the helper drains its Mailer's send work and observer handoff attempts;
-        it does not drain executor-backed callbacks or make their storage durable. This example waits for its callback executor separately.
-        Durable job/result storage, rejection handling and downstream acknowledgements remain application responsibilities.</p>
+      <p>The helper waits for accepted sends and tries to submit each result to your executor. The example then waits
+        for your executor to finish writing those results. Your application handles rejected writes, storage
+        and queue acknowledgements.</p>
       <p>The accompanying <a href="/assets/guides/job-correlation/README.md">integration and verification notes</a> explain the helper's scope.
         Its executable fixture uses a CustomMailer without SMTP and checks two concurrent sends, two queued sends, a capacity rejection,
         captured job/outcome identities and immediate context cleanup. It deliberately makes no promise about receiving every progress event.</p>
@@ -1382,43 +1375,71 @@ observationWorkers.shutdown(); // application owns this executor
   <a href="#section-mailer-lifecycle" id="section-mailer-lifecycle" class="section-link h2">&sect;</a>
   {{#> components/feature-heading-h2 batch=true spring=true}}Mailer lifecycle and resource ownership{{/components/feature-heading-h2}}
   <section><div class="wide">
-    <p>Keep one Mailer for the lifetime of your job or service. For a job that queues two reports, keep the completions so you can see whether
-      the sends succeeded. Let try-with-resources close the Mailer when the job finishes.</p>
+    <p>Reuse one Mailer throughout a job or service. When you’re done, use <code>close()</code> to wait for cleanup
+      or <code>closeAsync()</code> to start the same cleanup and wait later.</p>
+    <p>Both refuse new sends immediately. Emails the Mailer has already accepted can finish, including
+      <a href="/mail-send-retries.html">retries</a>. Once cleanup succeeds, the Mailer has released its resources.
+      Check each <a href="/analyzing-send-results.html">send result</a> to see which emails succeeded.</p>
+  </div></section>
+  <section>
+    <div class="view">
+      <h3>Finish a job with <code>close()</code></h3>
+      <p>Say a nightly job sends two reports. Use try-with-resources to close the Mailer when the job ends,
+        even if a send fails. The example waits for the send results so the job can report a failure.</p>
+      <p>For a long-running service, close the Mailer when the service stops. If Spring manages the Mailer
+        as a bean, Spring closes it for you.</p>
+    </div>
+    <div class="side">
 <pre><code class="language-java small">try (Mailer mailer = mailerBuilder.buildMailer()) {
-    CompletableFuture&lt;MailSubmissionReceipt&gt; first =
-            mailer.async().sendMail(firstEmail).getCompletion();
-    CompletableFuture&lt;MailSubmissionReceipt&gt; second =
-            mailer.async().sendMail(secondEmail).getCompletion();
+    var sales = mailer.async().sendMail(salesReport);
+    var stock = mailer.async().sendMail(stockReport);
 
-    CompletableFuture.allOf(first, second)
-            .join();
+    CompletableFuture.allOf(
+        sales.getCompletion(),
+        stock.getCompletion()
+    ).join();
 }</code></pre>
-    <p><code>close()</code> stops new sends, drains accepted work and releases owned resources. Wait from the thread that owns the Mailer.
-      An inline observer or send callback can start cleanup with <code>closeAsync()</code> and return so the send can finish.</p>
-    <p>Suppose two Mailers share a built-in executor. One Mailer’s result observer calls <code>close()</code> on the other
-      while a send is still queued. If the wait would take the last worker that can run that send, Simple Java Mail throws
-      <code>IllegalStateException</code>. It also refuses a wait that would make callbacks on that executor wait on each other.
-      Call <code>closeAsync()</code> inside the observer and wait for its future on an independent thread.
-      This also works when an earlier retry or a custom executor hides the dependency.</p>
-    <p>A connection pool can call your code while registering workers or opening and closing connections. Suppose your token supplier
-      wants to retire a different Mailer. One of that Mailer’s sends could still need this pool, even after shutdown
-      starts. Call <code>otherMailer.closeAsync()</code> and return. A blocking <code>close()</code> on any Mailer
-      or standalone batch executor throws <code>IllegalStateException</code> during this work unless cleanup has
-      already finished. Waiting for the future inside the callback can cause the same deadlock.</p>
+    </div>
+  </section>
+  <section>
+    <div class="view">
+      <h3>Start cleanup with <code>closeAsync()</code></h3>
+      <p>If Billing and Orders each have a Mailer, start closing both before waiting for either one.
+        That way Orders can finish while Billing waits for its last invoice to go out.</p>
+      <p><strong>Inside a callback, request shutdown and return.</strong> For example, an observer retiring
+        a customer’s old Mailer can call <code>oldMailer.closeAsync()</code>. Let the application wait elsewhere.
+        Calling <code>get()</code> or <code>join()</code> inside the observer can leave it waiting for itself.</p>
+    </div>
+    <div class="side">
+<pre><code class="language-java small">// On the application’s shutdown thread
+var billingClosed = billing.closeAsync();
+var ordersClosed = orders.closeAsync();
+
+CompletableFuture.allOf(
+    billingClosed, ordersClosed
+).get();</code></pre>
+    </div>
+  </section>
+  <section><div class="wide">
     <h3>Who closes what?</h3>
     <ul>
-      <li><strong>Direct or pooled Mailer.</strong> Close each Mailer you build. It drains accepted sends before closing its pool registration
-        and shuts down its built-in executor. A synchronous direct call closes its own transport. The default executor starts workers only for async work.</li>
-      <li><strong>Shared executor.</strong> Leave your executor running while the Mailer drains. Its owner shuts it down when the other users are finished.</li>
-      <li><strong>Spring bean.</strong> Spring closes the managed Mailer when the context stops. Close any Mailers you create outside bean management yourself.</li>
+      <li>Close each Mailer you build, including each member of a cluster. The Mailer shuts down its built-in
+        executor and closes its pool registration. If you supplied a Jakarta Mail <code>Session</code>,
+        wait for successful cleanup before reusing it. If cleanup fails, use a fresh Session.</li>
+      <li>Keep an executor you supplied running until all its Mailers finish. If an observer uses it to save
+        receipts, let those writes finish before closing the executor and the database.</li>
+      <li>If a dispatcher is preparing an invoice, <a href="#section-retiring-a-listener">stop its listener first</a>
+        to let it submit the invoice. Closing the Mailer directly revokes unused reservations and grants.</li>
     </ul>
-<details class="doc-disclosure">
-  <summary>Waiting for cleanup and handling close failures</summary>
-<p><code>closeAsync()</code> returns a <code>CompletableFuture&lt;Void&gt;</code> for the same cleanup, including without a pool.
-      Repeated calls give independent views. Cancelling or completing one view leaves cleanup running. Slow I/O and callbacks can delay shutdown.
-      Each accepted send keeps its deadline and its own result.</p>
-      <p>Blocking <code>close()</code> declares <code>ExecutionException</code> for cleanup failures (inspect its cause), and <code>InterruptedException</code>
-      if the caller stops waiting. After interruption, use <code>closeAsync()</code> to observe completion.</p><pre><code class="language-java small" id="example-mailer-close-exceptions">void runMailWork(MailerRegularBuilder&lt;?&gt; configuredBuilder, Iterable&lt;Email&gt; emails)
+    <details class="doc-disclosure">
+      <summary>What if cleanup fails or I stop waiting?</summary>
+      <p>Both <code>close()</code> and <code>closeAsync().get()</code> report cleanup failures through
+        <code>ExecutionException</code>. Inspect its cause. If your wait ends with <code>InterruptedException</code>,
+        cleanup continues. Call <code>closeAsync()</code> again to follow it.</p>
+      <p>Each <code>closeAsync()</code> call gives you a new future for the same cleanup. Cancelling, completing or timing out your copy
+        leaves the cleanup and other callers’ futures alone. Slow connections and callbacks can delay shutdown.
+        Each accepted send keeps its own deadline.</p>
+<pre><code class="language-java small" id="example-mailer-close-exceptions">void runMailWork(MailerRegularBuilder&lt;?&gt; configuredBuilder, Iterable&lt;Email&gt; emails)
         throws ExecutionException, InterruptedException {
     try (Mailer mailer = configuredBuilder.buildMailer()) {
         for (Email email : emails) {
@@ -1426,20 +1447,32 @@ observationWorkers.shutdown(); // application owns this executor
         }
     }
 }</code></pre>
-</details>
-<details class="doc-disclosure">
-  <summary>Observers, previews and write-timeout workers</summary>
-<ul>
-      <li>Shutdown drains accepted work on supplied executors and the Mailer’s private completion worker, and waits for result-observer handoffs.
-        Track executor-backed callbacks and downstream work in your application. Pending progress updates are dropped after draining and running progress callbacks can finish.</li>
-      <li>Closing the Mailer stops new connection tests and probes. A check already running can finish while you wait for closure.
-        A check still queued on your own executor will fail when it starts, without opening a connection or holding up shutdown.
-        Use a new Mailer for later connections.
-        <a href="/debugging.html#rehearsal-after-close">Standalone rehearsal and validation</a> use the retained preparation settings even during or after close,
-        independently of a later Mailer reusing the Session. Work inside an accepted send or on the Mailer’s own executor follows the enclosing shutdown and blocking-close rules.</li>
-      <li>Connections from a managed Angus Session share their write-timeout monitor until the last connection closes. Returning a connection to the pool keeps the monitor available.
-        Your application closes any scheduler it supplied. See <a href="configuration.html#socket-timeouts">socket timeouts</a>.</li></ul>
-</details>
+    </details>
+    <details class="doc-disclosure">
+      <summary>Why did close() throw IllegalStateException?</summary>
+      <p>Imagine the only worker that can send a queued invoice is running your result observer.
+        If the observer waits for that invoice to finish, neither can continue. This can happen even
+        when you close a different Mailer that shares the worker. Use <code>closeAsync()</code> and return.</p>
+      <p>The Mailer refuses a blocking wait when it detects this problem. An open Mailer stays open if it
+        refuses the call. A shutdown already in progress continues. Your own executors and callbacks can
+        hide dependencies, so move the wait outside the callback even if no exception is thrown.</p>
+      <p>The same advice applies when a connection pool calls your code, for example to get a new access token.
+        In a pool callback, <code>close()</code> refuses unfinished shutdown on any Mailer or
+        <a href="/smtp-connection-pooling.html#option-batch-facade">standalone batch executor</a>.
+        If cleanup has finished, you get its result immediately.</p>
+    </details>
+    <details class="doc-disclosure">
+      <summary>What happens to observers, connection checks and previews?</summary>
+      <p>The Mailer waits for inline result observers and tries to submit notifications to any executor you
+        configured. Your application waits for those tasks separately. Pending progress updates are discarded.
+        A progress callback already running can finish on its own.</p>
+      <p>A connection test or probe already running finishes before cleanup. A queued check that starts during
+        shutdown fails without connecting. Use a new Mailer for future checks.
+        <a href="/debugging.html#rehearsal-after-close">Rehearsal and validation</a> remain available with
+        the settings the Mailer kept when shutdown began.</p>
+      <p>Managed Angus connections share a timer for <a href="/configuration.html#socket-timeouts">write timeouts</a>
+        until the last connection closes. If you supplied a scheduler, close it yourself afterward.</p>
+    </details>
   </div></section>
 
   <a href="#section-mail-send-retries" id="section-mail-send-retries" class="section-link h2">&sect;</a>

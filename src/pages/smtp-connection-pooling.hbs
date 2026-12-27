@@ -238,39 +238,33 @@ try (BatchTransportExecutor&lt;String&gt; batch =
     transport.sendMessage(existingMessage, existingMessage.getAllRecipients());
     return null;
 });</code></pre>
-            <h3>Follow one callback through shutdown</h3>
-      <ol>
-        <li><strong>Select the Session.</strong> Build the message with the Session the cluster selects. If an existing message was built
-          for a specific registered Session, use the exact-Session call above.</li>
-        <li><strong>Send with the borrowed Transport.</strong> Leave it open. Returning normally releases it. An escaping checked exception,
-          runtime exception or error invalidates it and propagates the original failure.</li>
-        <li><strong>Close the executor from its owning thread.</strong> The try-with-resources block above waits for accepted callbacks and
-          closes the pools and internally created worker executor. Keep any executor you supplied running until callbacks finish.</li>
-      </ol>
-<details class="doc-disclosure">
-  <summary>Shutdown futures, forced shutdown and callback restrictions</summary>
-<ul>        <li><strong>Close from the thread that owns the executor.</strong> Use try-with-resources on the owning thread, as above. Graceful shutdown waits for accepted callbacks and closes the pools and any
-          executor the batch created. Keep a supplied executor running until those callbacks finish, then shut it down yourself. A worker
-          startup <code>Error</code> that prevents a callback from starting propagates and leaves nothing for graceful shutdown to wait on.</li>
-        <li><strong>Track cleanup separately from each shutdown call.</strong> Each call to <code>shutdown()</code> or <code>shutdownNow()</code> returns its own view of cleanup. You can cancel, complete, or time
-          out one view and still observe full cleanup through another call or <code>close()</code>. Use <code>shutdownNow()</code> to escalate
-          a graceful shutdown. Application code that ignores interruption can still hold up completion. If a failure says the cleanup
-          thread could not start, call shutdown again to retry cleanup. The executor stays closed to new work.</li>
-        <li><strong>Start shutdown from a callback if needed.</strong> A callback or inline completion handler can initiate <code>shutdown()</code> or <code>shutdownNow()</code> and return. Let the
-          owner wait outside that work. Calling blocking <code>close()</code> there throws <code>IllegalStateException</code> before it starts
-          shutdown. This can happen in a supplied executor while it is still accepting the task, or in a continuation like
-          <code>thenRun(batch::close)</code> on the completing worker. If thread creation calls your code while
-          the executor is starting its cleanup worker, let that call return too. Blocking in <code>close()</code>
-          on the same executor would prevent the worker from starting, so it throws <code>IllegalStateException</code>.
-          See the <a href="migration-notes-10.0.0.html#async-shutdown">migration notes</a>.</li>
-        <li><strong>Let the pool finish its current call.</strong> If you supply a token or implement a provider,
-          the pool may need your code to return before another Mailer can shut down. While registering workers, opening, checking,
-          aborting, returning or closing a pooled connection, use <code>batch.shutdown()</code> or
-          <code>mailer.closeAsync()</code> and return. Even for a different instance, blocking <code>close()</code>
-          throws <code>IllegalStateException</code> unless cleanup already finished. Wait for the result on a separate
-          application thread.</li>
-</ul>
-</details>
+      <h3>Who closes the connection?</h3>
+      <p>Build your message with the selected Session, or ask for a particular Session as shown above.
+        Leave the transport open. If your callback returns normally the pool can reuse the connection.
+        If an exception or error escapes, the pool discards the connection and you receive the original failure.</p>
+      <p>Let try-with-resources close the batch executor. It waits for accepted work, then closes the pools
+        and its own executor. If you supplied an executor, keep it running until then and close it yourself.</p>
+      <details class="doc-disclosure">
+        <summary>Can I start shutdown from a callback?</summary>
+        <p>Yes. Call <code>batch.shutdown()</code> and return. For example, a completion handler can ask
+          the batch to stop accepting work. Wait for the returned future elsewhere so the callback can finish.</p>
+        <p>Calling <code>batch.close()</code> while the batch needs your code to return throws
+          <code>IllegalStateException</code>. This includes accepting a task on your executor, running it,
+          reporting its result inline and starting the cleanup thread.</p>
+        <p>When a pool calls your code, for example to obtain a token or close a connection, use
+          <code>batch.shutdown()</code> or <a href="/sending-and-execution.html#section-mailer-lifecycle"><code>mailer.closeAsync()</code></a>.
+          Even a different batch executor or Mailer may need the same pool. In a pool callback,
+          <code>close()</code> can only report a shutdown that has already finished.</p>
+      </details>
+      <details class="doc-disclosure">
+        <summary>What if shutdown takes too long or fails?</summary>
+        <p>Each call to <code>shutdown()</code> or <code>shutdownNow()</code> gives you a new future
+          for the current cleanup. Cancelling, completing or timing out your copy leaves cleanup running.
+          You can still wait with <code>close()</code>.</p>
+        <p>If cleanup could not start, call <code>shutdown()</code> again. The batch executor stays closed
+          to new work. A worker startup <code>Error</code> still reaches the caller, and shutdown skips
+          the operation that could never start. See the <a href="migration-notes-10.0.0.html#async-shutdown">migration notes</a>.</p>
+      </details>
 
     </div>
   </section>
@@ -561,13 +555,13 @@ SmtpPoolRegistry.shutdown(session).get();</code></pre>
       Release builds compile real module-path consumers so these manifest names cannot silently regress.
     </p>
 
-    <h3>Graceful and forced shutdown have different jobs</h3>
-    <ul class="pooling-checklist">
-      <li><strong>Graceful:</strong> stop accepting work, let accepted callbacks finish, then drain physical pools and close connections.</li>
-      <li><strong>Forced:</strong> also reject pending claims, invalidate active leases, and attempt to cancel queued module-owned work.</li>
-      <li><strong>Default executor:</strong> module-owned and stopped by the facade or Mailer.</li>
-      <li><strong>Supplied executor:</strong> caller-owned and left running; it must keep progressing accepted work during graceful shutdown.</li>
-    </ul>
+    <h3>Do you need to stop a running batch?</h3>
+    <p>Normally, let <code>BatchTransportExecutor.close()</code> finish the work you’ve submitted.
+      Call <code>shutdown()</code> to start the same cleanup and wait later.</p>
+    <p>If you need to abandon queued work, call <code>shutdownNow()</code>, even after a graceful shutdown
+      has started. It cancels pending tasks, rejects new requests for connections, discards active connections
+      and interrupts the built-in workers. Your own executor stays running. Shutdown still waits for callbacks
+      that ignore interruption.</p>
   </section>
 
   <a href="#runnable-examples" id="runnable-examples" class="section-link h2">&sect;</a>

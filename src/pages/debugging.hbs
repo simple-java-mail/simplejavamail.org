@@ -147,10 +147,10 @@ System.out.println("Envelope recipients: " + preview.getEnvelopeRecipients());</
       </details>
       <details class="doc-disclosure" id="rehearsal-after-close">
         <summary>Preparing after close, base MIME and exact EML</summary>
-        <p><code>rehearse(...)</code> and <code>validate(...)</code> work while the Mailer is closing and after it closes.
-          Open preparations use its effective Session settings. Later calls use the preparation settings retained when sending shutdown began,
-          even if another Mailer reuses the Session. Standalone preparation leaves sending-resource cleanup free to proceed. Keep borrowed
-          attachments available until preparation finishes.</p>
+        <p>You can still call <code>rehearse(...)</code> and <code>validate(...)</code> during and after shutdown.
+          While the Mailer is open, they use its current Session settings. Once it starts closing, they use
+          the settings it kept at that point, even if another Mailer reuses the Session.
+          A separate preview can outlast shutdown, so keep its attachments available until it finishes.</p>
 <pre><code class="language-java">mailer.close(); // release sending resources
 MailRehearsal previewAfterClose = mailer.rehearse(receiptEmail);</code></pre>
         <p><code>mailer.rehearse(email, false)</code> applies defaults and overrides and checks the base MIME without security processing or the
@@ -633,11 +633,10 @@ Jakarta Mail properties:
       <ul>
         <li>Check <code>getReservedCount()</code> for <a href="sending-and-execution.html#section-capacity">held admission places</a>.
           With one worker and zero waiting places, a report being prepared can explain an idle worker and a full Mailer.</li>
-        <li>Is the queue empty but the Mailer still full? A cancelled or expired task leaves the queue right away.
-          Its place can stay occupied while the completion worker reports an earlier result. An admitted
-          retry whose worker failed to start can also hold a place this way.
-          <code>getPendingCompletionCount()</code> counts these places until reporting starts.
-          The callback already running and retries still waiting for admission are excluded.</li>
+        <li>Is the queue empty but the Mailer still full? Check <code>getPendingCompletionCount()</code>.
+          A cancelled or expired invoice may have left the queue while the Mailer is still reporting an earlier result.
+          Its place counts here until reporting starts. The same can happen if a retry got a place but its worker
+          couldn’t start. The callback already running and retries still waiting for a place don’t count here.</li>
         <li>Compare the waiting task and active worker counts to their configured limits. A worker waiting for a pool lease still counts as active.</li>
         <li>With one worker and zero waiting places, an <a href="/sending-and-execution.html#section-inline-completion">inline completion</a>
           can still occupy the worker. If it submits the next email immediately, that send can report <code>QUEUE_FULL</code>.</li>
