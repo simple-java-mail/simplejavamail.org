@@ -1291,11 +1291,11 @@ boolean positiveReply = receipt.getSmtpResponse()
 
   <h2 id="typed-delivery-validation">Check typed delivery override addresses</h2>
   <section><div class="wide">
-    <p>Addresses supplied through <code>withOverrideReceivers(...)</code> now receive the selected Mailer's configured address validation,
-      encoded-word protection and injection checks after defaults and overrides are applied. Earlier releases skipped these destinations.
-      Review routing addresses and configured validators when upgrading; recipient order, duplicate occurrences and metadata remain unchanged.</p>
-    <p>Raw custom <code>To</code>, <code>Cc</code> and <code>Bcc</code> headers retain their advanced mailbox-validation escape, with general
-      injection checks and mandatory locks. Warnings-only mode and exact EML's separate envelope contract keep their existing behavior.
+    <p>If you use <code>withOverrideReceivers(...)</code> to route mail to a test inbox, check that your address
+      validator accepts the test address. Earlier releases skipped these destinations. The selected Mailer now
+      applies its address validator, encoded-word protection and injection checks after defaults and overrides.</p>
+    <p>If you set To, Cc or Bcc through <a href="#received-header-reuse"><code>withHeader(...)</code></a>,
+      those addresses now follow the same validation rules and configuration locks as other recipients.
       See <a href="/debugging.html#section-email-validation">validation and rehearsal</a> and
       <a href="debugging.html#section-override-receivers">test-inbox routing</a>.</p>
   </div></section>
