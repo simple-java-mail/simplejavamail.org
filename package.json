@@ -26,10 +26,10 @@
   ],
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "devDependencies": {
-    "@11ty/eleventy": "^3.1.6",
+    "@11ty/eleventy": "^3.2.0",
     "@11ty/eleventy-plugin-handlebars": "^1.0.0",
     "autoprefixer": "^10.5.4",
     "concurrently": "^9.2.5",
