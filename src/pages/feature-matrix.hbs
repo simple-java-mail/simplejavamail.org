@@ -109,7 +109,17 @@ description: "Compare Simple Java Mail with Jakarta Mail, Spring Mail, and Apach
                 <td data-state="owned">Your worker reloads the job, builds the email and calls <code>send()</code>.</td>
                 <td data-state="helper">Your queue stores the job. A <a href="/integration-toolbox.html#section-spring-messaging">Toolbox worker</a> can submit signed EML with a separate delivery envelope and return the receipt to the flow.</td>
               </tr>
-              <tr><th>Diagnostics and settings inspection</th><td data-state="helper">Protocol debug stream and direct objects</td><td data-state="helper">Spring logging plus Jakarta tools</td><td data-state="helper">Exceptions and Jakarta Mail debug output</td><td data-state="built">Connection tests, readable settings, routed debug output, validation, receipts, <a href="/analyzing-send-results.html#section-send-timings">actual-send timings</a></td></tr>
+              <tr>
+                <th>Diagnostics and settings inspection</th>
+                <td data-state="helper">Protocol debug stream and direct objects</td>
+                <td data-state="helper">Spring logging plus Jakarta tools</td>
+                <td data-state="helper">Exceptions and Jakarta Mail debug output</td>
+                <td data-state="built"><a href="/debugging.html#section-preview-envelope">Preview delivery addresses</a> offline.
+                  Check the <a href="/debugging.html#section-smtp-capabilities">connection</a> or
+                  <a href="/debugging.html#section-probe-recipients">try recipients</a> on each relay before upload.
+                  Includes readable settings, routed debug output, validation, receipts and
+                  <a href="/analyzing-send-results.html#section-send-timings">actual-send timings</a>.</td>
+              </tr>
               <tr><th>Low-level escape hatch</th><td data-state="built">The API itself</td><td data-state="built">Direct Jakarta objects and properties</td><td data-state="helper">Access to the mail Session and generated MimeMessage</td><td data-state="built">Custom Session, properties, MIME conversion, SSL factory, transport adapter, or send operation</td></tr>
             </tbody>
           </table>

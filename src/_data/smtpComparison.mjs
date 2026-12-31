@@ -130,7 +130,7 @@ const axes = [
       {
         key: "probe",
         title: "Check SMTP credentials without submitting a message",
-        sjm: provided("SJM connection probe", "`probeConnection(true)` reports greeting, TLS and authentication on a dedicated connection.", "/debugging.html#section-smtp-capabilities"),
+        sjm: provided("SJM connection probe", "`probe().withAuthentication().connection()` reports greeting, TLS and authentication on a dedicated connection.", "/debugging.html#section-smtp-capabilities"),
       },
       {
         key: "trace",
@@ -175,7 +175,7 @@ const axes = [
       { key: "capabilities", title: "Read which extensions the connected relay advertises",
         sjm: provided("SJM connection probe", "Inspect the EHLO capabilities on a fresh connection, including the snapshot after STARTTLS when available.", "/debugging.html#section-smtp-capabilities") },
       { key: "tryEnvelope", title: "Try envelope recipients and stop before sending content",
-        sjm: external("SJM probe and Angus provider", "The probe inspects the connection. For an envelope-only check the application must manage MAIL, RCPT and RSET through the provider.", "/debugging.html#section-smtp-capabilities") },
+        sjm: provided("SJM recipient probe", "`probe().recipients(email)` tries MAIL and RCPT without uploading content. It resets a usable transaction and keeps replies already received. Use `allRoutes()` to compare relays.", "/debugging.html#section-probe-recipients") },
       { key: "customCommand", title: "Issue a custom SMTP command and read its reply",
         sjm: provided("Mailer Session + Angus SMTPTransport", "Open a separate Angus transport from the Mailer’s Session. Its simpleCommand and getLastServerResponse expose the exchange. This is a provider API outside the managed send.", "https://github.com/bbottema/simple-java-mail/blob/99f8ac77e3a3062145448d19f526851bca13eaa4/modules/core-module/src/main/java/org/simplejavamail/api/mailer/Mailer.java#L55-L62", [
           { label: "Angus SMTP command API", url: angus.evidence.customCommand.source },

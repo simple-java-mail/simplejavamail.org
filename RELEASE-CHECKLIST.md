@@ -14,6 +14,7 @@ Update the affected check in `src/_data/smtpComparison.mjs` or the matching prof
 
 - [ ] Confirm [SJM #699](https://github.com/bbottema/simple-java-mail/issues/699) includes the managed transport opt-in for [Angus #220](https://github.com/eclipse-ee4j/angus-mail/pull/220). Verify the defaults for SJM-created and caller-supplied sessions, grouped envelope commands on an eligible connection and sequential fallback. Confirm the direct authenticated SOCKS route with the final provider.
 - [ ] Recheck [Angus #266](https://github.com/eclipse-ee4j/angus-mail/pull/266) and [SJM #990](https://github.com/bbottema/simple-java-mail/issues/990) for non-final BDAT chunks. Record which commands can overlap. Require separate evidence for sending an unencoded BINARYMIME body.
+- [ ] Verify the SJM recipient probe against the shipping Angus adapter. Check a mixed RCPT result, RSET and zero DATA or BDAT in the loopback transcript.
 - [ ] Check the same SJM curve on both comparison pages and in the Journal. Pin the actual provider used by each Java stack and keep the historical baselines intact. Review the five command and transfer columns across the clients whenever a transport changes.
 
 From the website checkout, regenerate the scorecard, radars and evidence tables in the research Markdown. Use `--check` in place of `--write` to detect stale generated sections.

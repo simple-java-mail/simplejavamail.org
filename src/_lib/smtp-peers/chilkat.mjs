@@ -20,7 +20,7 @@ export default {
   situations: [
     {
       title: "You need to inspect a relay or pin its public key",
-      text: "MailMan provides `TlsPinSet` for SPKI fingerprints, `GetServerCert`, an explicit `SniHostname`, `SmtpSessionLog`, SSH tunneling and raw SMTP commands. `VerifyRecips` checks what the relay accepts at RCPT before any upload. On Windows x64, the Java 11.8.0 package starts with its certificate-chain and hostname checks off. SJM’s connection probe reports available TLS and capability details. Its managed TLS path checks the server identity by default.",
+      text: "MailMan provides `TlsPinSet` for SPKI fingerprints, `GetServerCert`, an explicit `SniHostname`, `SmtpSessionLog`, SSH tunneling and raw SMTP commands. `VerifyRecips` checks what the relay accepts at RCPT before any upload. On Windows x64, the Java 11.8.0 package starts with its certificate-chain and hostname checks off. SJM also checks recipients before upload and reports each reply alongside available TLS and capability details. Its managed TLS path checks the server identity by default.",
       links: [
         { label: "Chilkat TLS pins", url: mailMan + "#TlsPinSet" },
         { label: "Chilkat TLS verification", url: mailMan + "#RequireSslCertVerify" },

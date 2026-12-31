@@ -52,6 +52,17 @@ const libraryRows = table => byTag(table, "tr").filter(row => row.attribs["data-
 const libraryId = el => el.attribs["data-library"];
 const textOf = node => DomUtils.textContent(node).replace(/\s+/g, " ").trim();
 
+test("the Java diagnostics row and release overview distinguish offline previews from relay probes", () => {
+  const diagnostics = byTag(parseDocument(pages.get(java)), "tr")
+    .find(row => textOf(row).startsWith("Diagnostics and settings inspection"));
+  for (const section of [diagnostics, parseDocument(pages.get(releaseJournal))]) {
+    const links = byTag(section, "a").map(link => link.attribs.href);
+    for (const id of ["section-preview-envelope", "section-smtp-capabilities", "section-probe-recipients"]) {
+      assert.ok(links.includes("/debugging.html#" + id), "Missing diagnostic guide for " + id);
+    }
+  }
+});
+
 test("each comparison intro has a whole-card link explaining the other comparison", () => {
   for (const [from, to, hero] of [[world, java, "world-hero"], [java, world, "compare-hero"]]) {
     const doc = parseDocument(pages.get(from));
@@ -355,7 +366,7 @@ test("reader evidence and operator tools remain distinct from protocol scores", 
   const statuses = (id, area) => byClass(byId(doc, area + "-" + id), "world-status").map(textOf);
   assert.deepEqual(statuses("chilkat", "tls"), ["Provided", "Opt-in", "Provided"]);
   assert.deepEqual(statuses("sjm", "tls"), ["Provided", "Provided", "Handled elsewhere"]);
-  assert.deepEqual(statuses("sjm", "relay"), ["Provided", "Handled elsewhere", "Provided"]);
+  assert.deepEqual(statuses("sjm", "relay"), ["Provided", "Provided", "Provided"]);
   assert.deepEqual(statuses("chilkat", "relay"), ["Provided", "Provided", "Provided"]);
   const adoption = byId(doc, "adoption-signals");
   assert.ok(byTag(adoption, "a").some(link => link.attribs.href === "https://github.com/HubSpot/NioSmtpClient"));
