@@ -34,6 +34,8 @@ This is the order-confirmation implementation, not a catch-all for login codes, 
 
 For a bulk job, follow `reserveBeforePreparing`. Composition identifies the Mailer. A full local queue lets the dispatcher defer the claim before generating an attempt ID, signing, charging quota or writing the archive. A successful reservation holds a local place during that work. Leaving the block releases it even when the shared quota is exhausted. For urgent and routine work, `prepareAndSend` uses ordinary async submission and handles a possible rejection afterward.
 
+`previewDeliveryRoutes` counts delivery addresses before signing or reading attachments. These routes must agree. `deferIfInsufficient` can put the claim back without an attempt ID or quota charge. A job that fits still needs a fresh check and an atomic charge after preparation. Keep the delivery and protection settings interchangeable across these routes.
+
 After fixing a fresh Message-ID, the dispatcher calls `mailer.rehearse(email)`. `checkFinalMessage()` inspects that full rehearsal's effective message, actual envelope, size and protection, including factory defaults and Mailer configuration. It rejects logging-only Mailers for real requests. Preparation checks happen outside the send timeout, so bound template/certificate/storage work and measure it in the application's end-to-end target. No SMTP connection is made by rehearsal.
 
 Quota accounting uses the rehearsed SMTP envelope, not just visible To/Cc headers. The `copying(...)` API retains override recipients, so the example preserves their occurrences without adding them again. Do not mutate the selected Mailer/Session/configuration while a job is being prepared or sent. Metadata-only sends use the original composed inputs after rehearsal; their later MIME rendering is not claimed to be byte-identical.
@@ -78,7 +80,12 @@ Each workload has its own polling task, running one job per pass. The 20ms polli
 
 Use the same database and the same dispatcher instance ID for outbox claims and for `JdbcDispatchLimits`. The [schema](dispatch-limits.sql) includes the outbox columns the limiter needs. See `PolarStorage` in the [runnable example](/patterns/polar-meridian.html#shared-sending-limits) for the corresponding claim and settlement operations.
 
-Each transaction locks the pre-provisioned `(sending_quota_group, workload)` row and checks its own job’s owner and token. It reads the database clock after both locks. When the job fits and has its turn, the transaction writes a charge and records the attempt on the claim. A refusal returns the known-unsent job to the outbox with its last rehearsed recipient count, or marks it expired. A deferral releases any reserved place on the local Mailer. Another process sees the whole decision as soon as it commits.
+The dispatcher checks a job twice.
+
+1. `deferIfInsufficient` uses the recipient count from the envelope preview. If the job fits and has its turn, the method returns `false`. The dispatcher can prepare the message. No shared quota has been charged or reserved.
+2. `tryAcquireOrDefer` uses the count from the full rehearsal. Another dispatcher may have spent the available allowance during preparation. Only a job that still fits and has its turn gets a charge and an attempt ID recorded in the same transaction.
+
+Each check locks the pre-provisioned `(sending_quota_group, workload)` row and checks the job’s owner and token. It reads the database clock after both locks. Either check can return the unsent job to the outbox with the count it just checked in `waiting_recipients`, or mark it expired if its deadline has passed. A deferral releases any reserved place on the local Mailer.
 
 ### Why the older job sometimes waits
 

@@ -646,11 +646,19 @@ These settings restore the normal [certificate and hostname checks](https://www.
 Once they've rebuilt the Mailer with those settings, they can repeat connection checks without sending a test email, using the [connection probe](/debugging.html#section-smtp-capabilities):
 
 ```java
-SmtpConnectionReport report = mailer.sync().probeConnection();
+SmtpConnectionReport report = mailer.sync().probe().connection();
 log.info("SMTP connection check: {}", report);
 ```
 
-The report includes the available SMTP/TLS details and the step that failed, if any.
+Three lines from an example report tell them how far the check went.
+
+```text code-small code-compact
+STARTTLS: completed
+TLS active during setup: true
+Authentication: not requested
+```
+
+The connection is encrypted. Would the relay also accept the shipping account’s password? They can check with `mailer.sync().probe().withAuthentication().connection()`. If the login works but the relay refuses a destination, they can [check an approved sample address](/debugging.html#section-probe-recipients) without uploading a shipping label.
 
 That fixes the application's connection to its relay. The email, however, still has some travelling to do.
 

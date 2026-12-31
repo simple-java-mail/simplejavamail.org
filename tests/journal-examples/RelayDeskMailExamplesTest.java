@@ -3,6 +3,8 @@ import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
+import org.simplejavamail.api.mailer.MailDeliveryRoutePreview;
 import org.simplejavamail.api.email.config.DeliveryStatusNotification;
 import org.simplejavamail.api.email.config.OpenPgpSigningConfig;
 import org.simplejavamail.api.email.config.OpenPgpReceiveConfig;
@@ -11,6 +13,9 @@ import org.simplejavamail.api.mailer.MailRecipientDisposition;
 import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
+import org.simplejavamail.api.mailer.SmtpProbe;
+import org.simplejavamail.api.mailer.SmtpRecipientProbeReport;
+import org.simplejavamail.api.mailer.SmtpRecipientProbeReport.RecipientResult;
 import org.simplejavamail.api.mailer.SmtpServerResponse;
 import org.simplejavamail.converter.EmailConverter;
 import org.simplejavamail.api.mailer.MailSendOutcome;
@@ -137,6 +142,7 @@ public final class RelayDeskMailExamplesTest {
         protectionTests(mail, Path.of(args[0]));
         receiptTests();
         probeTests();
+        recipientProbeTests(mail);
         System.out.println("Passed " + checks + " RelayDesk message/observer checks; no mail sent.");
     }
 
@@ -396,11 +402,21 @@ public final class RelayDeskMailExamplesTest {
             SmtpConnectionReport report = SmtpConnectionReport.builder().host("127.0.0.1").port(1).protocol("smtp")
                     .startedAt(Instant.now()).completedAt(Instant.now()).supported(true).connected(authenticated)
                     .authenticationRequested(true).authenticated(authenticated).warnings(List.of()).build();
-            Mailer.Sync sync = (Mailer.Sync) Proxy.newProxyInstance(Mailer.class.getClassLoader(), new Class<?>[]{Mailer.Sync.class},
-                    (proxy, method, args) -> {
-                        check(method.getName().equals("probeConnection") && args.length == 1 && Boolean.TRUE.equals(args[0]),
+            AtomicInteger logins = new AtomicInteger();
+            SmtpProbe.Sync probe = (SmtpProbe.Sync) Proxy.newProxyInstance(Mailer.class.getClassLoader(),
+                    new Class<?>[]{SmtpProbe.Sync.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("withAuthentication")) {
+                            logins.incrementAndGet();
+                            return proxy;
+                        }
+                        check(method.getName().equals("connection") && logins.get() == 1,
                                 "Credential check must request authentication, never send a message");
                         return report;
+                    });
+            Mailer.Sync sync = (Mailer.Sync) Proxy.newProxyInstance(Mailer.class.getClassLoader(), new Class<?>[]{Mailer.Sync.class},
+                    (proxy, method, args) -> {
+                        check(method.getName().equals("probe"), "Use a dedicated diagnostic connection");
+                        return probe;
                     });
             Mailer mailer = (Mailer) Proxy.newProxyInstance(Mailer.class.getClassLoader(), new Class<?>[]{Mailer.class},
                     (proxy, method, args) -> {
@@ -412,6 +428,108 @@ public final class RelayDeskMailExamplesTest {
             catch (IllegalStateException expected) { }
             check(passed == authenticated, "Failed credential checks must keep the route paused");
         }
+    }
+
+    private static void recipientProbeTests(SimpleJavaMail mail) {
+        Email sample = mail.emailBuilder().startingBlank().withBounceTo("support@tenant.example")
+                .to("buyer@example.org").cc("warehouse@example.org").buildEmail();
+        var connection = SmtpConnectionReport.builder().host("relay.example").port(587).protocol("smtp")
+                .startedAt(Instant.now()).completedAt(Instant.now()).supported(true).connected(true)
+                .authenticationRequested(true).authenticated(true).build();
+        var ok = new SmtpServerResponse(250, "250 2.1.5 OK");
+        var buyer = new RecipientResult("buyer@example.org", true, ok);
+        var warehouse = new RecipientResult("warehouse@example.org", true, ok);
+        var approved = SmtpRecipientProbeReport.builder().connectionReport(connection).envelopeSender("support@tenant.example")
+                .senderResponse(ok).recipientResults(List.of(buyer, warehouse)).resetResponse(ok).build();
+        var expected = approvedEnvelope(sample);
+        for (var changed : List.of(expected.toBuilder().withSender("other@example.org").build(),
+                expected.toBuilder().withRecipients(List.of(mail.recipientBuilder().to("qa@example.org"))).build(),
+                expected.toBuilder().withRecipients(List.of(expected.getRecipients().get(0), expected.getRecipients().get(1),
+                        mail.recipientBuilder().to("archive@example.org"))).build())) {
+            check(checkSample(sample, approved, Optional.of(changed), false).contains("sample"), "Pause before login");
+        }
+        check(checkSample(sample, approved, Optional.empty(), false).contains("sample"), "Unresolved routes stay paused");
+        check(checkSample(sample, approved).isEmpty(), "Both approved mailboxes passed");
+        var interrupted = approved.toBuilder().failureDescription("The recipient check was interrupted.").build();
+        var interruptedConnection = connection.toBuilder().failureDescription("The connection check was interrupted.").build();
+        for (var incomplete : List.of(interrupted, approved.toBuilder().connectionReport(interruptedConnection).build())) {
+            String summary = checkSample(sample, incomplete);
+            check(summary.contains("250") && summary.contains("interrupted") && summary.contains("paused"),
+                    "Explain why positive replies and a successful reset can still leave the route paused");
+        }
+        var untrusted = approved.toBuilder().failureDescription("private reply for buyer@example.org").build();
+        check(checkSample(sample, untrusted).contains("paused"), "Do not copy provider descriptions into the operator response");
+        for (var changed : List.of(approved.toBuilder().recipientResults(List.of(buyer)).build(),
+                approved.toBuilder().recipientResults(List.of(warehouse, buyer)).build(),
+                approved.toBuilder().envelopeSender("another@example.org").build(),
+                approved.toBuilder().recipientResults(List.of(buyer, buyer)).build())) {
+            check(checkSample(sample, changed).contains("sample"), "An accepted redirect cannot approve a different sample");
+        }
+        var refused = new RecipientResult("warehouse@example.org", true,
+                new SmtpServerResponse(550, "550 5.7.1 warehouse@example.org private reply"));
+        String paused = checkSample(sample, approved.toBuilder().recipientResults(List.of(buyer, refused)).build());
+        check(paused.contains("Recipient #2") && paused.contains("550 5.7.1") && paused.contains("paused"),
+                "The operator can identify the refused recipient");
+        var failedLogin = connection.toBuilder().authenticated(false).build();
+        check(checkSample(sample, approved.toBuilder().connectionReport(failedLogin).build()).contains("login"),
+                "A failed login has its own explanation");
+    }
+
+    private static SmtpDeliveryEnvelope approvedEnvelope(Email sample) {
+        return SmtpDeliveryEnvelope.builder().withSender(sample.getBounceToRecipient().getAddress())
+                .withRecipients(sample.getRecipients()).build();
+    }
+
+    private static String checkSample(Email sample, SmtpRecipientProbeReport feedback) {
+        return checkSample(sample, feedback, Optional.of(approvedEnvelope(sample)), true);
+    }
+
+    private static String checkSample(Email sample, SmtpRecipientProbeReport feedback,
+            Optional<SmtpDeliveryEnvelope> envelope, boolean allowProbe) {
+        var previews = new AtomicInteger();
+        var preview = (MailDeliveryRoutePreview) Proxy.newProxyInstance(Mailer.class.getClassLoader(),
+                new Class<?>[]{MailDeliveryRoutePreview.class}, (proxy, method, args) -> {
+                    check(method.getName().equals("getCommonDeliveryEnvelope"), "Require agreement before sharing the sample");
+                    previews.incrementAndGet();
+                    return envelope;
+                });
+        var probe = mockProbe(sample, feedback);
+        Mailer.Sync sync = (Mailer.Sync) Proxy.newProxyInstance(Mailer.class.getClassLoader(), new Class<?>[]{Mailer.Sync.class},
+                (proxy, method, args) -> {
+                    check(method.getName().equals("probe"), "Use a probe, never send a sample");
+                    return probe;
+                });
+        Mailer mailer = (Mailer) Proxy.newProxyInstance(Mailer.class.getClassLoader(), new Class<?>[]{Mailer.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("previewDeliveryRoutes")) {
+                        check(args[0] == sample, "Preview the approved draft");
+                        return preview;
+                    }
+                    check(method.getName().equals("sync") && allowProbe && previews.get() == 1, "Review the sample before probing");
+                    return sync;
+                });
+        try {
+            check(RelayDeskMailExamples.checkRecipients(mailer, sample) == feedback, "Retain the original report");
+            return "";
+        } catch (RelayDeskMailExamples.RoutePaused refused) {
+            check(!refused.getMessage().contains("@") && !refused.getMessage().contains("private reply"), "Private operator summary");
+            return refused.getMessage();
+        } finally {
+            check(previews.get() == 1, "Check the actual delivery list before asking a relay");
+        }
+    }
+
+    private static SmtpProbe.Sync mockProbe(Email sample, SmtpRecipientProbeReport feedback) {
+        AtomicInteger logins = new AtomicInteger();
+        return (SmtpProbe.Sync) Proxy.newProxyInstance(Mailer.class.getClassLoader(), new Class<?>[]{SmtpProbe.Sync.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("withAuthentication")) {
+                        logins.incrementAndGet();
+                        return proxy;
+                    }
+                    check(method.getName().equals("recipients") && args[0] == sample && logins.get() == 1, "Use the governed sample");
+                    return feedback;
+                });
     }
 
     private static final class Feedback implements RelayDeskMailExamples.TicketFeedback {

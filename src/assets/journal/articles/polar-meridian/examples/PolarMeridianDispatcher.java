@@ -109,6 +109,15 @@ public final class PolarMeridianDispatcher {
     }
 
     private void prepareAndSend(Job job, ComposedMail composed, Function<Email, MailSubmission> submit) throws Exception {
+        // These routes must agree before the platform can budget for a single delivery list.
+        var routes = composed.mailer.previewDeliveryRoutes(composed.email);
+        var envelope = routes.getCommonDeliveryEnvelope().orElseThrow(() ->
+                new IllegalStateException("Check the delivery settings of every route before dispatching this job."));
+        if (limits.deferIfInsufficient(job, composed.sendingQuotaGroup, envelope.getRecipients().size())) {
+            return;
+        }
+
+        // Preparation can take time. Charge against the finished message under the database lock.
         PreparedMail prepared = prepare(job, composed);
         int recipients = prepared.evidence.envelope.getRecipients().size();
         if (!limits.tryAcquireOrDefer(prepared.email.getId(), job, prepared.sendingQuotaGroup, recipients)) {
@@ -323,6 +332,8 @@ public final class PolarMeridianDispatcher {
 
     /** See JdbcDispatchLimits for the database-backed implementation. */
     public interface SendLimits {
+        /** Defer or expire a known-unsent job if it cannot proceed. Leave a job that fits uncharged. */
+        boolean deferIfInsufficient(Job job, String sendingQuotaGroup, int recipientCount) throws Exception;
         /** Charge the claim or return the unsent job to the outbox in one transaction. Only a charge permits submission. */
         boolean tryAcquireOrDefer(String attemptId, Job job, String sendingQuotaGroup, int recipientCount) throws Exception;
         void complete(String attemptId) throws Exception;

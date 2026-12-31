@@ -300,20 +300,38 @@ The iterator is opened once. Failed rechecks can leave the existing secondary co
 
 The administrator has changed the password, but your existing Mailer and pooled connections still belong to the old configuration. Stop forwarding work to that registration and [wait for its running handlers](/sending-and-execution.html#section-retiring-a-listener) with `registration.closeAsync()`. Then [drain the old Mailers](/sending-and-execution.html#section-mailer-lifecycle). [RelayDesk’s Docker example](/patterns/relaydesk.html#independent-workers-and-route-replacement) changes a password while the old connection is sending a reply.
 
-Use an [authenticated connection probe](/debugging.html#section-smtp-capabilities) before publishing the replacement:
+The new password can work even if the account cannot send to a partner. A test-inbox redirect can also give you a green light for the wrong mailbox. Run an [authenticated recipient probe](/debugging.html#section-probe-recipients) on each replacement and compare the addresses the relay actually saw with the sample the customer approved.
+
+Build the sample with an explicit return address (`withBounceTo`) and one entry per approved mailbox in delivery order, including any required copies. Check the [delivery preview](/debugging.html#section-preview-envelope) first. Keep the approved routes and their settings stable while checking them. The preview reserves nothing, so compare the actual results too.
 
 ```java
-static void verifyReplacement(Mailer replacementMailer) {
-    SmtpConnectionReport report = replacementMailer.sync().probeConnection(true);
-    if (!report.isSuccessful() || !report.isAuthenticated()) {
-        throw new IllegalStateException("Replacement SMTP credentials not verified");
+static void verifyReplacement(Mailer replacementMailer, Email approvedSample) {
+    var sender = approvedSample.getBounceToRecipient();
+    if (sender == null) {
+        throw new IllegalArgumentException("Use withBounceTo(...) to supply the approved return address.");
+    }
+    var expected = approvedSample.getRecipients().stream()
+            .map(Recipient::getAddress).collect(Collectors.toList());
+    var preview = replacementMailer.previewDeliveryEnvelope(approvedSample);
+    var planned = preview.getRecipients().stream().map(Recipient::getAddress).collect(Collectors.toList());
+    if (!sender.getAddress().equals(preview.getSender()) || !expected.equals(planned)) {
+        throw new IllegalStateException("Check redirects and archive copies before contacting the relay.");
+    }
+    var report = replacementMailer.sync().probe().withAuthentication().recipients(approvedSample);
+    if (!report.isSuccessful()) {
+        throw new IllegalStateException("Check the login, sender and recipient permissions. " + report);
+    }
+    var tested = report.getRecipientResults().stream()
+            .map(reply -> reply.getEnvelopeAddress()).collect(Collectors.toList());
+    if (!sender.getAddress().equals(report.getEnvelopeSender()) || !expected.equals(tested)) {
+        throw new IllegalStateException("The sample changed. Check the return address, redirects and archive copies.");
     }
 }
 ```
 
-*Check the replacement credentials without sending a customer message.*
+*Check the login and the sample addresses without uploading a customer message.*
 
-The probe opens a fresh connection without sending any email or warming the pool. Follow it with a controlled test email to check the required sender, recipients and content. If either check fails, keep the route paused. On success, publish the new registration created with `registerPaused()` and call `resume()` to find jobs saved during the handover. Review an earlier attempt with uncertain acceptance separately before considering a resend. [RelayDesk's replacement flow](/case-studies/relaydesk.html#update-kestrel-s-settings-without-stopping-juniper) shows the handover.
+The probe opens a fresh connection without sending any email or warming the pool. Follow it with a controlled test email to check content policy and delivery. If either check fails, keep the route paused. On success, publish the new registration created with `registerPaused()` and call `resume()` to find jobs saved during the handover. Review an earlier attempt with uncertain acceptance separately before considering a resend. [RelayDesk's replacement flow](/case-studies/relaydesk.html#update-kestrel-s-settings-without-stopping-juniper) shows the handover.
 
 <p class="field-guide-return"><a href="#scenario-directory">Find another scenario ↑</a></p>
 
@@ -333,7 +351,7 @@ static long preparedBytes(Mailer mailer, Email email) {
 
 *Measure what would be sent, not just what was attached.*
 
-[Rehearsal](/debugging.html#section-email-validation) applies the Mailer's configuration and prepares the message offline. It contacts no server. Compare the result with your application's [maximum email size](/debugging.html#section-maximum-emailsize) and the relay's advertised `SIZE` maximum, when known. A [probe](/debugging.html#section-smtp-capabilities) can help during onboarding, but the actual sending connection determines the current server limit.
+[Rehearsal](/debugging.html#section-email-validation) applies the Mailer's configuration and prepares the message offline. If it exceeds the Mailer’s [maximum email size](/debugging.html#section-maximum-emailsize), `rehearse` throws `EmailTooBigException` before this helper can return a byte count. Otherwise, compare the result with the relay's advertised `SIZE` maximum, when known. A [probe](/debugging.html#section-smtp-capabilities) can help during onboarding, but the actual sending connection determines the current server limit.
 
 For the managed Angus transport, an oversized message is rejected before `MAIL FROM` when that connection advertises a usable maximum. [Receipt size facts](/analyzing-send-results.html#section-message-size) distinguish the prepared size from the server limit, so ticket feedback can say which constraint the attachment hit. Missing capability information is unknown, not proof that any size is allowed. Offer a smaller document or an approved download link; repeatedly retrying the same bytes won't shrink them.
 

@@ -136,6 +136,14 @@ public final class PolarMeridianDispatcherTest {
         check(limited.sent == 0 && limited.archived == 0 && limited.deferred == 1
                 && NOW.plusSeconds(1).equals(limited.notBefore), "An exhausted share defers without SMTP");
 
+        Fixture noQuota = new Fixture();
+        noQuota.noQuota = true;
+        noQuota.workload = PolarMeridianDispatcher.Workload.BULK;
+        noQuota.dispatch();
+        check(noQuota.rehearsals == 0 && noQuota.acquired == 0 && noQuota.deferred == 1
+                && noQuota.released == 1 && noQuota.archived == 0 && noQuota.sent == 0,
+                "An early quota refusal returns the reservation before preparing content");
+
         Fixture bulkFull = new Fixture();
         bulkFull.workload = PolarMeridianDispatcher.Workload.BULK;
         bulkFull.noRoom = true;
@@ -383,9 +391,10 @@ public final class PolarMeridianDispatcherTest {
         PolarMeridianDispatcher.Workload bulk = PolarMeridianDispatcher.Workload.BULK;
         PolarMeridianDispatcher.Workload urgent = PolarMeridianDispatcher.Workload.URGENT;
         var order = claim(database, "one", "order-a", bulk);
+        check(!first.deferIfInsufficient(order, group, 2), "A preview leaves the claim uncharged");
         check(first.tryAcquireOrDefer("a", order, group, 2), "First multi-recipient charge fits");
         var earlier = claim(database, "two", "order-b", bulk);
-        check(!second.tryAcquireOrDefer("b", earlier, group, 2), "Another instance sees the same rate use");
+        check(second.deferIfInsufficient(earlier, group, 2), "A preview can defer a statement without charging it");
         check(second.tryAcquireOrDefer("u", claim(database, "two", "login", urgent), group, 1),
                 "A full bulk share does not block urgent");
         first.complete("a");
@@ -507,7 +516,7 @@ public final class PolarMeridianDispatcherTest {
         boolean permissionFailure, compositionFailure, finalCheckFailure, archiveFailure, updateFailure, noReceipt;
         boolean databaseUnavailable, loseCommitAcknowledgement;
         boolean admissionRejected;
-        boolean noRoom;
+        boolean noRoom, noQuota;
         int rehearsals, released, reservedSends;
         RuntimeException writeFailure;
         boolean allowed = true;
@@ -560,6 +569,9 @@ public final class PolarMeridianDispatcherTest {
             Mailer mailer = (Mailer) Proxy.newProxyInstance(Mailer.class.getClassLoader(),
                     new Class<?>[]{Mailer.class}, (proxy, method, args) -> {
                         if (method.getName().equals("async")) return async;
+                        if (method.getName().equals("previewDeliveryRoutes")) {
+                            return renderingMailer.previewDeliveryRoutes((Email) args[0]);
+                        }
                         if (method.getName().equals("rehearse")) {
                             rehearsals++;
                             MailRehearsal snapshot = renderingMailer.rehearse((Email) args[0]);
@@ -654,6 +666,11 @@ public final class PolarMeridianDispatcherTest {
                 }
             };
             PolarMeridianDispatcher.SendLimits limits = new PolarMeridianDispatcher.SendLimits() {
+                public boolean deferIfInsufficient(PolarMeridianDispatcher.Job current, String group, int recipients) {
+                    check(current == job && recipients > 0, "Inspect the current claim and its delivery cost");
+                    if (noQuota) deferred++;
+                    return noQuota;
+                }
                 public boolean tryAcquireOrDefer(String id, PolarMeridianDispatcher.Job current, String group, int recipientCount) {
                     check(current == job, "Quota checks must use the current claim");
                     acquired++;

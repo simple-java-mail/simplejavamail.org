@@ -25,6 +25,17 @@ public final class JdbcDispatchLimits implements PolarMeridianDispatcher.SendLim
     @Override
     public boolean tryAcquireOrDefer(String attemptId, PolarMeridianDispatcher.Job job, String sendingQuotaGroup,
             int recipientCount) throws SQLException {
+        return checkQuota(job, sendingQuotaGroup, recipientCount, java.util.Objects.requireNonNull(attemptId));
+    }
+
+    /** If the job fits, leave its claim open and let preparation run outside this transaction. */
+    @Override
+    public boolean deferIfInsufficient(PolarMeridianDispatcher.Job job, String group, int recipients) throws SQLException {
+        return !checkQuota(job, group, recipients, null);
+    }
+
+    private boolean checkQuota(PolarMeridianDispatcher.Job job, String sendingQuotaGroup, int recipientCount,
+            String attemptId) throws SQLException {
         if (recipientCount < 1) {
             throw new IllegalArgumentException("Count all final envelope recipients before dispatch");
         }
@@ -32,9 +43,9 @@ public final class JdbcDispatchLimits implements PolarMeridianDispatcher.SendLim
             tx.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             tx.setAutoCommit(false);
             try {
-                boolean charged = chargeOrDefer(tx, job, attemptId, sendingQuotaGroup, recipientCount);
+                boolean fits = checkClaim(tx, job, attemptId, sendingQuotaGroup, recipientCount);
                 tx.commit();
-                return charged;
+                return fits;
             } catch (SQLException | RuntimeException failure) {
                 try {
                     tx.rollback();
@@ -46,7 +57,7 @@ public final class JdbcDispatchLimits implements PolarMeridianDispatcher.SendLim
         }
     }
 
-    private boolean chargeOrDefer(Connection tx, PolarMeridianDispatcher.Job job, String attemptId,
+    private boolean checkClaim(Connection tx, PolarMeridianDispatcher.Job job, String attemptId,
             String group, int recipients) throws SQLException {
         // Every instance takes the same locks in the same order. Only read the other jobs.
         Limit limit = lockLimit(tx, group, job.workload);
@@ -69,8 +80,11 @@ public final class JdbcDispatchLimits implements PolarMeridianDispatcher.SendLim
             return false;
         }
 
-        insertCharge(tx, attemptId, job.requestId, group, job.workload, recipients, now);
-        recordAdmission(tx, job, attemptId);
+        // Only a finished rehearsal supplies an attempt ID. Another worker can spend quota between the two checks.
+        if (attemptId != null) {
+            insertCharge(tx, attemptId, job.requestId, group, job.workload, recipients, now);
+            recordAdmission(tx, job, attemptId);
+        }
         return true;
     }
 

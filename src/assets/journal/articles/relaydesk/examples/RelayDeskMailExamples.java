@@ -11,7 +11,9 @@ import org.simplejavamail.api.email.config.OpenPgpEncryptionConfig;
 import org.simplejavamail.api.email.config.OpenPgpSigningConfig;
 import org.simplejavamail.api.integration.MailJobPreparer;
 import org.simplejavamail.api.mailer.AdmissionGrant;
-import org.simplejavamail.api.mailer.MailRehearsal;
+import org.simplejavamail.api.email.Recipient;
+import org.simplejavamail.api.mailer.SmtpRecipientProbeReport;
+import org.simplejavamail.api.mailer.SmtpServerResponse;
 import org.simplejavamail.api.mailer.MailRecipientResult;
 import org.simplejavamail.api.mailer.MailRetryDisposition;
 import org.simplejavamail.api.mailer.MailSendResultObserver;
@@ -32,6 +34,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Small application helpers from the fictional RelayDesk case study.
@@ -139,25 +142,99 @@ public final class RelayDeskMailExamples {
     // Destination approval and TLS configuration precede this dedicated, no-message probe.
     // Failure/unsupported inspection keeps onboarding or replacement paused.
     public static SmtpConnectionReport checkCredentials(Mailer mailer) {
-        SmtpConnectionReport report = mailer.sync().probeConnection(true);
+        SmtpConnectionReport report = mailer.sync().probe().withAuthentication().connection();
         if (!report.isSuccessful()) {
             throw new IllegalStateException("SMTP credential check did not pass: " + report);
         }
         return report;
     }
 
+    /** A staging redirect could pass without testing the warehouse. Check the addresses before login
+     * and compare the relay's answers afterwards. Keep the approved configuration stable throughout. */
+    public static SmtpRecipientProbeReport checkRecipients(Mailer mailer, Email sample) {
+        requireApprovedPreview(mailer, sample);
+        SmtpRecipientProbeReport report = mailer.sync().probe().withAuthentication().recipients(sample);
+        requireApprovedSample(sample, report);
+        return report;
+    }
+
+    /** RelayDesk only groups interchangeable relays. A missing result or a difference needs an operator's review. */
+    public static void requireApprovedPreview(Mailer mailer, Email sample) {
+        var envelope = mailer.previewDeliveryRoutes(sample).getCommonDeliveryEnvelope()
+                .orElseThrow(() -> new RoutePaused("Could not confirm the approved sample on every route."));
+        requireApprovedAddresses(sample, envelope.getSender(), addresses(envelope.getRecipients()));
+    }
+
+    private static List<String> addresses(List<Recipient> recipients) {
+        return recipients.stream().map(Recipient::getAddress).collect(Collectors.toList());
+    }
+
+    private static void requireApprovedAddresses(Email sample, String sender, List<String> recipients) {
+        // Anika lists each approved mailbox in delivery order, including any required archive copy.
+        if (sample.getBounceToRecipient() == null || !sample.getBounceToRecipient().getAddress().equals(sender)
+                || !addresses(sample.getRecipients()).equals(recipients)) {
+            throw new RoutePaused("The delivery settings differ from the approved sample. Check redirects and configured copies.");
+        }
+    }
+
+    public static void requireApprovedSample(Email sample, SmtpRecipientProbeReport report) {
+        SmtpConnectionReport connection = report.getConnectionReport();
+        if (!connection.isAuthenticated()) {
+            throw new RoutePaused("Could not confirm the SMTP login. Check the connection and credentials.");
+        }
+        if (!report.getSenderResponse().filter(reply -> reply.getReturnCode() == 250).isPresent()) {
+            throw new RoutePaused("The relay did not confirm the sender.");
+        }
+        List<String> tested = report.getRecipientResults().stream()
+                .map(result -> result.getEnvelopeAddress()).collect(Collectors.toList());
+        requireApprovedAddresses(sample, report.getEnvelopeSender(), tested);
+        if (!report.isSuccessful()) {
+            throw new RoutePaused(operatorSummary(report));
+        }
+    }
+
+    // The operator can look up the approved addresses privately. Never copy a relay's free text into this summary.
+    private static String operatorSummary(SmtpRecipientProbeReport report) {
+        StringBuilder summary = new StringBuilder("SMTP login succeeded.");
+        int position = 0;
+        for (var recipient : report.getRecipientResults()) {
+            summary.append("\nRecipient #").append(++position).append(": ").append(recipient.getRcptStatus());
+            recipient.getRcptResponse().ifPresent(reply -> summary.append(' ').append(code(reply)));
+        }
+        summary.append("\nReset: ").append(report.getResetResponse().map(RelayDeskMailExamples::code).orElse("unconfirmed"));
+        if (report.getConnectionReport().getFailurePhase() != null) {
+            summary.append("\nConnection failure at ").append(report.getConnectionReport().getFailurePhase());
+        } else if (report.areAllRecipientsAccepted() && report.getResetResponse().filter(SmtpServerResponse::isPositiveCompletionReply).isPresent()) {
+            // Even after the last positive reply, an interruption can prevent the check from completing.
+            summary.append("\nThe check did not finish normally. It may have been interrupted. Repeat it before enabling this route.");
+        }
+        return summary.toString();
+    }
+
+    private static String code(SmtpServerResponse reply) {
+        return reply.getReturnCode() + reply.getEnhancedStatusCode().map(status -> " " + status).orElse("");
+    }
+
+    /** Only this exception's purpose-built summary is suitable for the authenticated operator endpoint. */
+    public static final class RoutePaused extends IllegalStateException {
+        private RoutePaused(String reason) {
+            super(reason + "\nRoute paused.");
+        }
+    }
+
     // Call only for conversations that Kestrel's approved policy marks as protected.
     // Ordinary parcel replies do not acquire an encryption requirement here.
     public static Email protectWholesaleReply(SimpleJavaMail mail, Mailer mailer,
             String customerId, Email reply, ApprovedOpenPgpKeys keys) {
-        MailRehearsal rehearsal = mailer.rehearse(reply, false);
-        Email effectiveReply = rehearsal.getEffectiveEmail(); // includes defaults and overrides
+        // Require interchangeable routes for this customer. Keep a single completed draft for the selected keys.
+        var envelope = mailer.previewDeliveryEnvelope(reply);
+        Email effectiveReply = mailer.getEmailGovernance().produceEmailApplyingDefaultsAndOverrides(reply);
 
         OpenPgpEncryptionConfig.OpenPgpEncryptionConfigBuilder encryption =
                 OpenPgpEncryptionConfig.builder();
-        for (String address : rehearsal.getEnvelopeRecipients()) {
+        for (Recipient recipient : envelope.getRecipients()) {
             encryption.addRecipientPublicKeyRing(Objects.requireNonNull(
-                    keys.requireRecipientKey(customerId, address), "Missing approved recipient key"));
+                    keys.requireRecipientKey(customerId, recipient.getAddress()), "Missing approved recipient key"));
         }
 
         EmailPopulatingBuilder protectedReplyBuilder = mail.emailBuilder().copying(effectiveReply);

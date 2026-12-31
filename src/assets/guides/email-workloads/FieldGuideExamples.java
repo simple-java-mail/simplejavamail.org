@@ -5,6 +5,7 @@ import org.simplejavamail.api.email.Email;
 import org.simplejavamail.api.email.EmailPopulatingBuilder;
 import org.simplejavamail.api.email.ProtectionCheck;
 import org.simplejavamail.api.email.ProtectionRequirements;
+import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.integration.MailJobPreparer;
 import org.simplejavamail.api.mailer.AdmissionGrant;
 import org.simplejavamail.api.mailer.CapacityRegistration;
@@ -32,6 +33,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** Small call examples, not a queue implementation. No method runs automatically. */
 public final class FieldGuideExamples {
@@ -185,10 +187,26 @@ public final class FieldGuideExamples {
         }
     }
 
-    static void verifyReplacement(Mailer replacementMailer) {
-        SmtpConnectionReport report = replacementMailer.sync().probeConnection(true);
-        if (!report.isSuccessful() || !report.isAuthenticated()) {
-            throw new IllegalStateException("Replacement SMTP credentials not verified");
+    static void verifyReplacement(Mailer replacementMailer, Email approvedSample) {
+        var sender = approvedSample.getBounceToRecipient();
+        if (sender == null) {
+            throw new IllegalArgumentException("Use withBounceTo(...) to supply the approved return address.");
+        }
+        var expected = approvedSample.getRecipients().stream()
+                .map(Recipient::getAddress).collect(Collectors.toList());
+        var preview = replacementMailer.previewDeliveryEnvelope(approvedSample);
+        var planned = preview.getRecipients().stream().map(Recipient::getAddress).collect(Collectors.toList());
+        if (!sender.getAddress().equals(preview.getSender()) || !expected.equals(planned)) {
+            throw new IllegalStateException("Check redirects and archive copies before contacting the relay.");
+        }
+        var report = replacementMailer.sync().probe().withAuthentication().recipients(approvedSample);
+        if (!report.isSuccessful()) {
+            throw new IllegalStateException("Check the login, sender and recipient permissions. " + report);
+        }
+        var tested = report.getRecipientResults().stream()
+                .map(reply -> reply.getEnvelopeAddress()).collect(Collectors.toList());
+        if (!sender.getAddress().equals(report.getEnvelopeSender()) || !expected.equals(tested)) {
+            throw new IllegalStateException("The sample changed. Check the return address, redirects and archive copies.");
         }
     }
 

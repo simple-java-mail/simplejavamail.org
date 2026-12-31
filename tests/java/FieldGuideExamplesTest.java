@@ -1,6 +1,7 @@
 import org.simplejavamail.api.SimpleJavaMail;
 import org.simplejavamail.api.email.ApprovedSigners;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.SmtpDeliveryEnvelope;
 import org.simplejavamail.api.email.ProtectionCheck;
 import org.simplejavamail.api.email.ProtectionOutcome;
 import org.simplejavamail.api.mailer.MailRecipientDisposition;
@@ -11,6 +12,9 @@ import org.simplejavamail.api.mailer.MailSubmissionStatus;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.api.mailer.SmtpCapabilities;
 import org.simplejavamail.api.mailer.SmtpConnectionReport;
+import org.simplejavamail.api.mailer.SmtpProbe;
+import org.simplejavamail.api.mailer.SmtpRecipientProbeReport;
+import org.simplejavamail.api.mailer.SmtpServerResponse;
 import org.simplejavamail.api.mailer.config.AsyncExecutionConfig;
 import org.simplejavamail.api.mailer.config.ConnectionPoolConfig;
 import org.simplejavamail.config.ConfigLoader;
@@ -51,8 +55,13 @@ public final class FieldGuideExamplesTest {
         verifyShutdown(true);
         verifyShutdown(false);
         verifyCapabilities();
-        verifyReplacement(true);
-        verifyReplacement(false);
+        verifyReplacement(true, true, "returns@example.test", List.of("reader@example.test"), true);
+        verifyReplacement(true, true, "returns@example.test", List.of("reader@example.test"), false, "qa@example.test");
+        verifyReplacement(false, false, null, List.of("reader@example.test"), false);
+        verifyReplacement(true, false, "returns@example.test", List.of("reader@example.test"), false);
+        verifyReplacement(true, true, "returns@example.test", List.of("qa@example.test"), false);
+        verifyReplacement(true, true, "returns@example.test", List.of("reader@example.test", "archive@example.test"), false);
+        verifyReplacement(true, true, "other@example.test", List.of("reader@example.test"), false);
         verifyUnsignedPartnerDocumentIsHeld();
         verifyInvoiceClaims();
         System.out.println("PASS: recipient decisions, shutdown order, SMTPUTF8, replacement credentials, "
@@ -135,25 +144,59 @@ public final class FieldGuideExamplesTest {
             "Known advertisement is true");
     }
 
-    private static void verifyReplacement(boolean authenticated) {
+    private static void verifyReplacement(boolean authenticated, boolean accepted, String sender,
+            List<String> tested, boolean shouldResume) {
+        verifyReplacement(authenticated, accepted, sender, tested, shouldResume, "reader@example.test");
+    }
+
+    private static void verifyReplacement(boolean authenticated, boolean accepted, String sender,
+            List<String> tested, boolean shouldResume, String destination) {
+        Email sample = SimpleJavaMail.withConfig(ConfigLoader.builder().load()).emailBuilder()
+            .startingBlank().from("orders@example.test").withBounceTo("returns@example.test").to("reader@example.test").buildEmail();
+        var ok = new SmtpServerResponse(250, "250 OK");
+        var answers = new ArrayList<SmtpRecipientProbeReport.RecipientResult>();
+        for (String address : tested) {
+            answers.add(new SmtpRecipientProbeReport.RecipientResult(address, authenticated,
+                    !authenticated ? null : accepted ? ok : new SmtpServerResponse(550, "550 refused")));
+        }
+        var result = SmtpRecipientProbeReport.builder().connectionReport(connectionReport(authenticated, null))
+            .envelopeSender(sender).senderResponse(authenticated ? ok : null).resetResponse(authenticated ? ok : null)
+            .recipientResults(answers)
+            .build();
+        var calls = new ArrayList<String>();
+        SmtpProbe.Sync probe = (SmtpProbe.Sync) Proxy.newProxyInstance(SmtpProbe.Sync.class.getClassLoader(),
+            new Class<?>[] { SmtpProbe.Sync.class }, (proxy, method, arguments) -> {
+                calls.add(method.getName());
+                if (method.getName().equals("withAuthentication")) return proxy;
+                check(arguments[0] == sample, "Use only the customer's approved sample");
+                return result;
+            });
         Mailer.Sync sync = (Mailer.Sync) Proxy.newProxyInstance(Mailer.Sync.class.getClassLoader(),
             new Class<?>[] { Mailer.Sync.class }, (proxy, method, arguments) -> {
-                check(method.getName().equals("probeConnection") && arguments.length == 1
-                    && Boolean.TRUE.equals(arguments[0]), "Credential verification must request authentication");
-                return connectionReport(authenticated, null);
+                check(method.getName().equals("probe"), "Use a fresh probe");
+                return probe;
             });
         Mailer mailer = (Mailer) Proxy.newProxyInstance(Mailer.class.getClassLoader(),
             new Class<?>[] { Mailer.class }, (proxy, method, arguments) -> {
+                if (method.getName().equals("previewDeliveryEnvelope")) {
+                    calls.add(method.getName());
+                    check(arguments[0] == sample, "Preview the approved sample");
+                    return SmtpDeliveryEnvelope.builder().withSender("returns@example.test")
+                            .withRecipients(List.of(new org.simplejavamail.api.email.Recipient(null, destination, null, null))).build();
+                }
                 check(method.getName().equals("sync"), "Probe example must not send mail");
                 return sync;
             });
         boolean refused = false;
         try {
-            FieldGuideExamples.verifyReplacement(mailer);
+            FieldGuideExamples.verifyReplacement(mailer, sample);
         } catch (IllegalStateException expected) {
             refused = true;
         }
-        check(refused != authenticated, "Unverified credentials must not release the route");
+        var expectedCalls = destination.equals("reader@example.test")
+                ? List.of("previewDeliveryEnvelope", "withAuthentication", "recipients") : List.of("previewDeliveryEnvelope");
+        check(calls.equals(expectedCalls), "Only probe after checking the preview");
+        check(refused != shouldResume, "Check the approved sender and recipients before resuming the route");
     }
 
     private static void verifyShutdown(boolean callbacksFinished) throws Exception {

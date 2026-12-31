@@ -213,7 +213,7 @@ Before customer replies start flowing, Sam checks:
 
 - **Does the connection check out?** Sam verifies that TLS and [server-identity checks](/security.html#section-verify-server-identity) succeed using the agreed certificate-trust configuration.
 - **Do the credentials work?** An [authenticated probe](/debugging.html#section-smtp-capabilities) tests the account without sending a customer reply.
-- **May the account send these replies?** A controlled test email uses the agreed sender and return addresses, with bounce handling checked too.
+- **Which addresses may the account use?** A [recipient probe](/debugging.html#section-probe-recipients) checks approved test addresses on each relay. A controlled test send then checks content policy and bounce handling.
 
 Kestrel's relays already handle [DKIM](/case-studies/staple-and-sons.html#spf-dkim-and-dmarc); Anika confirms the SPF and DMARC setup too.
 
@@ -320,10 +320,10 @@ A job runner that has already claimed a reply and selected its customer route ca
 
 #### Probe the route before accepting replies
 
-Before admitting work, Sam tests each approved endpoint with an [authenticated probe](/debugging.html#section-smtp-capabilities):
+To diagnose Friday’s password change, Sam checks the login on each approved endpoint with an [authenticated probe](/debugging.html#section-smtp-capabilities):
 
 ```java
-SmtpConnectionReport report = mailer.sync().probeConnection(/*authenticate*/ true);
+SmtpConnectionReport report = mailer.sync().probe().withAuthentication().connection();
 
 if (!report.isSuccessful()) {
     throw new IllegalStateException("SMTP credential check did not pass: " + report);
@@ -350,7 +350,74 @@ Elapsed: 164ms
 
 *The connection and TLS setup succeeded; Kestrel rejected the stale credentials before any reply was submitted.*
 
-The probe uses a dedicated connection, outside the pool. It sends no message and doesn't replace the controlled test email.
+A working password is only part of the story. What if Kestrel allows a reply to the buyer but blocks a copy to an external warehouse? Anika supplies two test mailboxes and a return address for Sam to try on both European relays.
+
+```java
+Email onboardingEmail = mail.emailBuilder().startingBlank()
+    .withBounceTo("onboarding@bounces.kestrel-outfitters.com")
+    .to("buyer@example.org")
+    .cc("warehouse@example.org")
+    .buildEmail();
+```
+
+*Sam puts the buyer first and the warehouse second. The check needs no subject, body or attachment.*
+
+Sam checks the [envelope preview](/debugging.html#section-preview-envelope) before sharing the sample with either relay. A staging override could redirect both addresses to a single QA mailbox, and that mailbox could pass with flying colours. He keeps the approved relay pair and its settings fixed during onboarding. If either route changes the return address or the list of recipients, he stops before logging in.
+
+```java
+RelayDeskMailExamples.requireApprovedPreview(kestrelEu1, onboardingEmail);
+var checks = kestrelEu1.sync().probe()
+    .withAuthentication().allRoutes().recipients(onboardingEmail);
+var remaining = new HashSet<>(Set.of(
+    "smtp-eu-1.kestrel-outfitters.com", "smtp-eu-2.kestrel-outfitters.com"));
+boolean samplePassed = true;
+int position = 0;
+for (var route : checks.getRoutes()) {
+    String host = route.getSmtpHost();
+    System.out.printf("Route %d (%s)%n", ++position, host != null ? host : "unknown host");
+    if (!remaining.remove(host) || !Integer.valueOf(587).equals(route.getSmtpPort())
+            || route.getResult().isEmpty()) {
+        samplePassed = false;
+        continue;
+    }
+    var report = route.getResult().orElseThrow();
+    System.out.println(report);
+    try {
+        RelayDeskMailExamples.requireApprovedSample(onboardingEmail, report);
+    } catch (RelayDeskMailExamples.RoutePaused refused) {
+        samplePassed = false;
+    }
+}
+if (!remaining.isEmpty() || !samplePassed || !checks.isSuccessful()) {
+    System.out.println("Keep Kestrel's route paused.");
+}
+```
+
+*One [recipient probe](/debugging.html#section-probe-recipients) per relay also checks the login. Sam can skip the separate password check here.*
+
+The [application helper](/assets/journal/articles/relaydesk/examples/RelayDeskMailExamples.java) compares the return mailbox and both addresses in order, privately. The preview reserves nothing, so Sam checks the actual replies too. If either relay is missing, a recipient changes or the check fails, the route stays paused. Sam can share this abbreviated output with Anika without printing either address.
+
+```text code-small code-compact
+Route 1 (smtp-eu-1.kestrel-outfitters.com)
+SMTP recipient probe: SUCCESS
+Authenticated: true
+Sender: 250
+Recipient #1: ACCEPTED 250 2.1.5
+Recipient #2: ACCEPTED 250 2.1.5
+Reset: 250
+Route 2 (smtp-eu-2.kestrel-outfitters.com)
+SMTP recipient probe: FAILED
+Authenticated: true
+Sender: 250
+Recipient #1: ACCEPTED 250 2.1.5
+Recipient #2: PERMANENTLY_REJECTED 550 5.7.1
+Reset: 250
+Keep Kestrel's route paused.
+```
+
+EU-2 accepted the login and refused the warehouse. The last `250` just means it reset the transaction. Sam asks Anika to check EU-2’s relay permissions. Neither relay received a support reply. A relay can still change its mind when it sees the content.
+
+If Kestrel requires an archive copy, Sam needs Anika to approve that mailbox too and include it in the expected list. The probe sends the effective addresses to each relay, including hidden copies.
 
 Beyond checking the credentials, Sam sends a standard batch of test emails when onboarding a customer's servers, covering compatibility and policy checks like the following:
 
@@ -374,13 +441,14 @@ With Kestrel's Mailers configured, Sam can prepare its wholesale replies for the
 ```java code-small
 String customerId = "kestrel";
 
-MailRehearsal rehearsal = kestrelEu1.rehearse(wholesaleReply, false);
-Email effectiveReply = rehearsal.getEffectiveEmail(); // includes defaults and overrides
+var envelope = kestrelEu1.previewDeliveryEnvelope(wholesaleReply);
+Email effectiveReply = kestrelEu1.getEmailGovernance()
+    .produceEmailApplyingDefaultsAndOverrides(wholesaleReply);
 
 OpenPgpEncryptionConfigBuilder encryption = OpenPgpEncryptionConfig.builder();
-for (String address : rehearsal.getEnvelopeRecipients()) {
+for (Recipient recipient : envelope.getRecipients()) {
     encryption.addRecipientPublicKeyRing(
-        keys.requireRecipientKey(customerId, address));
+        keys.requireRecipientKey(customerId, recipient.getAddress()));
 }
 
 EmailPopulatingBuilder protectedReplyBuilder = mail.emailBuilder()
@@ -397,7 +465,7 @@ Email protectedReply = protectedReplyBuilder.buildEmail();
 
 *Look up each partner's approved key under Kestrel's account, not somebody else's.*
 
-RelayDesk checks each key against the approved partner before using it; when a key is missing, the reply waits instead of being sent unencrypted. The rehearsal resolves the recipients first, and the protected send takes care of signing and encryption afterward. The outgoing message is protected, but securing RelayDesk's stored conversations and attachments remains the application's responsibility and is beyond this article's scope.
+RelayDesk checks each key against the approved partner before using it; when a key is missing, the reply waits instead of being sent unencrypted. The [envelope preview](/debugging.html#section-preview-envelope) lets him choose the keys without rendering the attachments first. Sam keeps the two relays’ message settings interchangeable and holds the reply if the envelopes disagree. The actual send signs and encrypts the message. The outgoing message is protected, but securing RelayDesk's stored conversations and attachments remains the application's responsibility and is beyond this article's scope.
 
 RelayDesk follows Kestrel's partners' established OpenPGP workflow. For a certificate-based alternative, see how [Polar Meridian uses S/MIME](/case-studies/polar-meridian.html#one-protected-message-several-partners) for its protected maintenance updates.
 
@@ -658,7 +726,7 @@ sequenceDiagram
 
 Saving revision 8 marks Kestrel EU as replacing. Sam records the pause in the database so a restart during the change can’t reactivate the old password. Each dispatcher calls `dispatch.closeAsync()` and waits for active handlers to finish their handoffs. Waiting jobs stay in the database. The route manager calls [`Mailer.close()`](/sending-and-execution.html#section-mailer-lifecycle) on the old pair. Simple Java Mail drains accepted work and releases the old resources. Storage workers can still be writing results for the previous revision, which is why Sam includes the attempt ID in every update. At shutdown he drains these workers before closing the database.
 
-Using the same factory, cluster key, pool settings and local rate group, the route manager builds a new pair with the revision 8 credentials. It runs `probeConnection(true)` on each Mailer, followed by the controlled send test batch. If either replacement fails, the route stays paused and both new Mailers close rather than falling back to the old credentials. If both pass, the Dispatcher activates revision 8 and schedules a **new attempt**, linked to the same reply, for Maya’s confirmed authentication failure. Attempts with uncertain acceptance stay out of the automatic retry queue, so fixing the password cannot create a duplicate reply.
+Using the same factory, cluster key, pool settings and local rate group, the route manager builds a new pair with the revision 8 credentials. It checks the login and sample addresses together on each Mailer with `sync().probe().withAuthentication().recipients(onboardingEmail)`, followed by the controlled test batch. If either replacement fails, the route stays paused and both new Mailers close rather than falling back to the old credentials. If both pass, the Dispatcher activates revision 8 and schedules a **new attempt**, linked to the same reply, for Maya’s confirmed authentication failure. Attempts with uncertain acceptance stay out of the automatic retry queue, so fixing the password cannot create a duplicate reply.
 
 ## Accepted by SMTP. Then a bounce arrives.
 

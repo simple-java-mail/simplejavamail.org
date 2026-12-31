@@ -325,11 +325,9 @@ public ComposedMail compose(Job job) {
 
 *Look up the claimed confirmation request and pass its data to the composer.*
 
-This implementation handles order-confirmation jobs; the application selects the corresponding composition logic for other notification types. The Dispatcher always calls `preparation.compose(job)`. In `prepare(job, composed)`, Ravi gives the returned Email a fresh attempt Message-ID and rehearses the send without contacting SMTP:
+The application selects a composer for each kind of notification. Once the draft [fits the shared sending allowance](#getting-mail-jobs-to-share-not-compete), Ravi gives it a fresh attempt Message-ID in `prepare(job, composed)` and rehearses the send without contacting SMTP.
 
 ```java
-preparation.checkPermissions(job);
-ComposedMail composed = preparation.compose(job);
 Mailer mailer = composed.mailer;
 
 EmailPopulatingBuilder attempt = mail.emailBuilder()
@@ -345,7 +343,20 @@ long encodedBytes = rehearsal.getEncodedSize();
 
 *Check the prepared message, including configured recipients and protection, before it can leave.*
 
-The [rehearsal](/debugging.html#section-email-validation) applies SJM's defaults, overrides, signing and encryption. Ravi's final check inspects that effective message and its actual envelope; failure holds the job. It does not test credentials or promise delivery.
+The [rehearsal](/debugging.html#section-email-validation) applies the Mailer's defaults, overrides and any configured signing or encryption. Ravi checks who would receive the finished message and how large it is after encoding. If it fails the checks, the Dispatcher holds the job.
+
+Here’s how Ravi’s application might summarize Leonie’s confirmation for the operator. The size is illustrative.
+
+```text code-small code-compact
+Order confirmation PM-1041
+  Envelope recipients   1
+  Encoded size          48,216 bytes
+  Return address        Configured
+  Preparation           Passed
+  Next step             Archive and submit
+```
+
+*The confirmation is ready to archive. The Dispatcher hasn’t contacted a relay yet.*
 
 ### The connection and the sending identity
 
@@ -425,19 +436,52 @@ If a check fails, the application holds the maintenance update and records why; 
 
 Ravi has the sending permissions and security requirements sorted out for the order confirmation and maintenance update. But Marketing also has a newsletter for 300,000 people in Europe. For this exercise, the messaging team caps bulk mail at eighty recipient submissions per second. Even at that rate, it takes just over an hour to submit the newsletter. Login codes need to get through while that batch is still running, so Ravi's Dispatcher enforces a separate allocation for each traffic class, agreed with the messaging team.
 
-{{! #1001 · Revisit the quota check below once envelope preview research establishes which recipients can be known before rehearsal. Keep the final charge tied to the approved envelope. }}
-Some providers also impose a daily ceiling, such as [Amazon SES's rolling twenty-four-hour limit](https://docs.aws.amazon.com/ses/latest/dg/manage-sending-quotas.html). Ravi checks both limits before archiving the email. A statement addressed to one customer can cost two places if Finance gets a copy. Ravi counts the recipients on the rehearsed envelope, including any copies the Mailer adds. That has a cost of its own. If the job has to wait, the next attempt can repeat signing and encryption.
+Some providers also impose a daily ceiling, such as [Amazon SES's rolling twenty-four-hour limit](https://docs.aws.amazon.com/ses/latest/dg/manage-sending-quotas.html). A statement addressed to one customer can cost two places if Finance gets a copy. Suppose only one place remains. Why sign and encrypt a statement that has to go back in the queue?
+
+Ravi [previews the delivery addresses](/debugging.html#section-preview-envelope) first. He expects the routes for this job to agree, including any archive copies. If one adds a recipient, he wants to investigate that difference before spending any allowance.
 
 ```java
+var routes = composed.mailer.previewDeliveryRoutes(composed.email);
+var envelope = routes.getCommonDeliveryEnvelope().orElseThrow(() ->
+    new IllegalStateException("Check the delivery settings of every route before dispatching this job."));
+if (limits.deferIfInsufficient(job, composed.sendingQuotaGroup, envelope.getRecipients().size())) {
+    return;
+}
+```
+
+*With only one place left, the statement waits without reading the attachment or using the signing key.*
+
+When `deferIfInsufficient` returns `true`, the Dispatcher stops here. When it returns `false`, Ravi can prepare the message. He hasn't reserved any of the shared allowance, so the other dispatcher might use the remaining places in the meantime. Ravi checks again and charges the allowance in one transaction, using the envelope from the full rehearsal.
+
+```java
+PreparedMail prepared = prepare(job, composed);
 int recipients = prepared.evidence.envelope.getRecipients().size();
 if (!limits.tryAcquireOrDefer(prepared.email.getId(), job, prepared.sendingQuotaGroup, recipients)) {
     return;
 }
 ```
 
-*When Marketing runs out of room, the job goes back into the database and urgent polling carries on.*
+*Only a successful second check lets the Dispatcher archive and submit the statement.*
 
-Both dispatchers use the same [application-side limiter](/assets/journal/articles/polar-meridian/examples/JdbcDispatchLimits.java). Each locks the row for its quota group and traffic class with [`SELECT ... FOR UPDATE`](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS). In that transaction it checks that it still owns the job and either charges the allowance or records how many places the job needs for its next turn.
+Here’s how Ravi’s application could summarize two turns for the same statement. The first leaves a record in the outbox. Only the second adds a charge to the ledger.
+
+```text code-small code-compact
+Statement PM-1042 · first turn
+  Envelope preview    2 recipients (customer and Finance)
+  Places available    1
+  Full rehearsal      skipped
+  Outbox              deferred, waiting_recipients=2
+  Places charged      0
+
+Statement PM-1042 · later turn
+  Envelope preview    2 recipients
+  Places available    2
+  Full rehearsal      passed, 2 recipients
+  Places charged      2
+  Next step           archive and submit
+```
+
+Both dispatchers use the same [application-side limiter](/assets/journal/articles/polar-meridian/examples/JdbcDispatchLimits.java). At each check it locks the row for the quota group and traffic class with [`SELECT ... FOR UPDATE`](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS) and verifies that the dispatcher still owns the job. The locks are released before Ravi starts preparing the message or contacting a relay.
 
 ### How long can a statement wait?
 
@@ -1022,14 +1066,14 @@ Here's the Dispatcher we've assembled along the way, with the application code i
 %%{init: { "flowchart": { "padding": 8, "nodeSpacing": 20, "rankSpacing": 32, "wrappingWidth": 180 } } }%%
 flowchart TB
     accTitle: The completed Polar Meridian mail service
-    accDescr: Onboarded applications queue requests in protected storage. Ravi's Dispatcher polls separately for urgent, routine and bulk jobs, uses application adapters to check permissions, compose messages and enforce shared sending limits, and archives each attempt before SMTP submission. Simple Java Mail rehearses and protects the message, then sends through bounded workers and relay pools. A separate bounded executor handles completion observations and request results, updating storage and feeding Noor's monitoring alongside queue measurements.
+    accDescr: Onboarded applications queue requests in protected storage. Ravi's Dispatcher polls separately for urgent, routine and bulk jobs. After checking permissions and composing a draft, it previews recipients to defer jobs that cannot fit. It checks the shared quota again using the full rehearsal before charging, archiving and submitting. Simple Java Mail sends through bounded workers and relay pools. A separate bounded executor handles completion observations and request results, updating storage and feeding Noor's monitoring alongside queue measurements.
 
     apps["Onboarded applications<br/>portal · service · marketing"]
     storage[("Protected storage<br/>due jobs · shared quota ledger<br/>attempts + selected EML")]
     dispatcher["Ravi's Dispatcher<br/>urgent · routine · bulk polls<br/>archive before submission"]
     preparation["MessagePreparation<br/>permissions · composition<br/>certificates · final checks"]
     limits["SendLimits<br/>sendingQuotaGroup<br/>+ traffic class"]
-    sjm["Simple Java Mail<br/>Regional Mailers<br/>rehearse · protect · send<br/>bounded queues + failover"]
+    sjm["Simple Java Mail<br/>Regional Mailers<br/>preview · rehearse · send<br/>bounded queues + failover"]
     results["Completion workers<br/>observer + result handlers<br/>2 workers · 1000 slots"]
     smtp["Corporate SMTP service<br/>approved urgent + bulk relays"]
     monitoring["Noor's monitoring<br/>queue age · send timings<br/>failures + alerts"]
@@ -1038,10 +1082,10 @@ flowchart TB
     storage <-->|2. jobs / 7. archive| dispatcher
     dispatcher <-->|3. check + compose| preparation
     preparation ~~~ limits
-    dispatcher -->|5. quota check| limits
-    dispatcher -->|4. reserve bulk place + rehearse / 8. submit| sjm
+    dispatcher -->|"4b. check quota<br/>6. recheck + charge"| limits
+    dispatcher -->|"4a. reserve for bulk + preview<br/>5. rehearse / 8. submit"| sjm
     sjm -.->|10. completion callbacks| results
-    limits <-->|6. shared counters| storage
+    limits <-->|4b + 6. shared counters| storage
     results -->|11. results + quota updates| storage
     results -.->|12a. timings + results| monitoring
     storage -.->|12b. backlog age| monitoring
