@@ -124,6 +124,10 @@ List&lt;Recipient&gt; archive = SimpleJavaMail.fromDefaults().recipientsBuilder(
     .buildRecipients();
 currentEmailBuilder.withRecipients(archive);</code></pre>
 
+      <p class="wide"><code>email.getRecipients()</code> shows the To, Cc and Bcc on this draft. A Mailer can add
+        an archive copy or redirect the entire delivery to a test inbox. <a href="/debugging.html#section-preview-envelope">Preview
+        the delivery addresses</a> to see who is included without preparing attachments.</p>
+
       <h3>Recipient groups and advanced options</h3>
       <p class="wide">Say every message to your legal team should use the team's certificate. A fixed group certificate replaces each recipient's choice.
         A default only fills gaps. You can also keep original certificates or clear them so the Email or Mailer can supply its fallback.</p>
@@ -254,6 +258,10 @@ Email confirmation = mail.emailBuilder().startingBlank()
             Each string passed to the group builder can also contain a whole list. Commas and semicolons separate addresses outside
             quotes and comments. String and <code>InternetAddress</code> groups expand in order. Empty groups add nothing. From and
             bounce each require a single mailbox.</li>
+          <li><strong>Deliver to a named group.</strong> If a typed recipient holds one named address group,
+            each member gets its own place in the SMTP envelope and inherits the group's notification choice.
+            A space or comment after the group leaves its membership intact. The configured validator still checks
+            the original value. Give each group a name and keep nested groups out of the delivery list.</li>
           <li><strong>Choose a name.</strong> In the Email conveniences, a nonblank explicit name replaces parsed names. A null or
             blank name keeps them. The group builder offers a default for missing names or a fixed name for the entire list.</li>
           <li><strong>Append or replace.</strong> <code>to</code>, <code>cc</code>, <code>bcc</code> and <code>withRecipients</code> append, including

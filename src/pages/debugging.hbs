@@ -12,10 +12,12 @@ mermaid: true
     <a href="/sending-and-execution.html#section-send-architecture">Inside a mail send</a>. The sections below cover the diagnostics available at those boundaries.</p></section>
   <section><p class="wide">When a send changes SMTP destination, its observer diagnostics can show
     <a href="/smtp-connection-failover.html#section-observation">connection attempts, cached skips and recovery</a>.
-    A probe checks the Mailer you explicitly chose; it does not follow the send failover chain. No receipt is manufactured for exhausted connection routes.</p></section>
+    A probe checks the Mailer you choose. Ask for <code>allRoutes()</code> to inspect its other configured destinations as well.</p></section>
   <section class="toc">
     <ul>
       <li><a href="#section-choose-diagnostic">Choose a diagnostic tool</a></li>
+      <li><a href="#section-preview-envelope">Preview delivery addresses</a></li>
+      <li><a href="#section-probe-recipients">Check recipients with the relay</a></li>
       <li><a href="#section-email-validation">Validate and rehearse a message</a></li>
       <li><a href="#section-connection-test">Test a connection</a></li>
       <li><a href="#section-maximum-emailsize">Limit the message size</a></li>
@@ -42,17 +44,51 @@ mermaid: true
 
   <section>
     <div class="wide">
-      <p>Choose by the question you need to answer. Preparing a message, running an application's send flow, and inspecting an SMTP connection reveal different information.</p>
-      <div class="doc-table-wrap" role="region" aria-label="Diagnostic tools by question" tabindex="0">
+      <p>Suppose an invoice shows one customer in the To field. Does it also go to Finance? Will the relay let you
+        send to both addresses? You can answer the first question locally. The second requires a conversation with the relay.</p>
+      <figure class="doc-diagram mermaid wide" data-pagefind-ignore>
+        <span class="mermaid-loading" role="progressbar" aria-label="Rendering diagram"></span>
+        <span hidden>
+%%{init: { "flowchart": { "padding": 8, "nodeSpacing": 12, "rankSpacing": 26, "wrappingWidth": 174 } } }%%
+flowchart LR
+    accTitle: Choose a check by the question you need to answer
+    accDescr: Inspect the delivery list or prepare the message locally. Contact the relay to check connectivity or ask about addresses. Only a send uploads the message. Each operation can run independently.
+    local["Check locally"] --&gt; addresses["Who gets a copy?&lt;br/&gt;&lt;b&gt;Preview the envelope&lt;/b&gt;"]
+    local --&gt; content["What will I send?&lt;br/&gt;&lt;b&gt;Rehearse the Email&lt;/b&gt;"]
+    smtp["Ask the relay"] --&gt; login["Can I connect?&lt;br/&gt;&lt;b&gt;Test the connection&lt;/b&gt;"]
+    smtp --&gt; sample["Are addresses allowed?&lt;br/&gt;&lt;b&gt;Probe recipients&lt;/b&gt;"]
+    send["Send an email"] --&gt; receipt["What was accepted?&lt;br/&gt;&lt;b&gt;Read the receipt&lt;/b&gt;"]
+    classDef default fill:#F6F7F3,stroke:#9AA3A8,color:#13212B
+    classDef question fill:#E2F2F2,stroke:#087E8B,stroke-width:2px,color:#13212B
+    class local,smtp,send question
+        </span>
+      </figure>
+      <h3>Before you send</h3>
+      <p>Choose the check that answers your question. You can send an email without running any of these checks first.</p>
+      <div class="doc-table-wrap" role="region" aria-label="Checks before sending" tabindex="0">
         <table>
-          <thead><tr><th scope="col">Question</th><th scope="col">Use</th><th scope="col">What you get</th><th scope="col">Connects to SMTP?</th></tr></thead>
+          <thead><tr><th>Question</th><th>Use</th><th>What you get</th><th>Prepares content?</th><th>Contacts SMTP?</th></tr></thead>
           <tbody>
-            <tr><td>Will this email pass preparation?</td><td><a href="/debugging.html#section-email-validation"><code>mailer.validate(email)</code></a></td><td>Success or an exception from the same preparation used by full rehearsal</td><td>No</td></tr>
-            <tr><td>What message will this Mailer prepare?</td><td><a href="#section-rehearse-message"><code>mailer.rehearse(email)</code></a></td><td>A snapshot with EML bytes, encoded size, effective Email, Message-ID and envelope addresses</td><td>No</td></tr>
+            <tr><td>Who is on the draft?</td><td><code>email.getRecipients()</code></td><td>To, Cc and Bcc on this Email</td><td>No</td><td>No</td></tr>
+            <tr><td>Where could this go?</td><td><a href="#section-preview-envelope"><code>previewDeliveryRoutes(email)</code></a></td><td>Delivery instructions or a problem for each route</td><td>No</td><td>No</td></tr>
+            <tr><td>Will it pass preparation?</td><td><a href="#section-email-validation"><code>validate(email)</code></a></td><td>Success or an exception</td><td>Yes</td><td>No</td></tr>
+            <tr><td>What would this Mailer prepare?</td><td><a href="#section-rehearse-message"><code>rehearse(email)</code></a></td><td>Effective Email, EML, size, Message-ID and envelope</td><td>Yes</td><td>No</td></tr>
+            <tr><td>Can I connect?</td><td><a href="#section-connection-test"><code>sync().testConnection()</code></a></td><td>Success or an exception</td><td>No</td><td>Yes</td></tr>
+            <tr><td>What does this relay offer?</td><td><a href="#section-smtp-capabilities"><code>sync().probe().connection()</code></a></td><td>Greeting, capabilities, TLS and optional login findings</td><td>No</td><td>Yes</td></tr>
+            <tr><td>Will it allow these addresses?</td><td><a href="#section-probe-recipients"><code>sync().probe().recipients(email)</code></a></td><td>Connection findings and replies for the sender and each recipient</td><td>No</td><td>Yes</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>When you run the application</h3>
+      <p>On a live SMTP route, <code>mailer.sync().sendMail(email)</code> prepares and submits the message.
+        The <a href="/analyzing-send-results.html">submission receipt</a> records what the relay accepted. Use the other tools below
+        to follow a send, simulate it, or investigate a problem afterwards.</p>
+      <div class="doc-table-wrap" role="region" aria-label="Running and diagnosing the application" tabindex="0">
+        <table>
+          <thead><tr><th>Question</th><th>Use</th><th>What you get</th><th>Contacts SMTP?</th></tr></thead>
+          <tbody>
             <tr><td>Does my application's send flow behave correctly without delivery?</td><td><a href="#section-debug-mode">Logging-only mode</a></td><td>Email and MIME logs, plus normal send completion and observer callbacks; outcomes identify logging-only mode</td><td>No, for simulated sends</td></tr>
             <tr><td>Which messages does my application submit, so I can capture or assert them?</td><td><a href="/configuration.html#section-custom-mailer">A capturing <code>CustomMailer</code></a></td><td>Your implementation records invocations and the supplied Email and MIME message</td><td>No, when your implementation only captures</td></tr>
-            <tr><td>Can the configured connection path open?</td><td><a href="/debugging.html#section-connection-test"><code>mailer.sync().testConnection()</code></a></td><td>Success or an exception, including configured authentication and connection cleanup</td><td>Yes</td></tr>
-            <tr><td>What did this endpoint advertise and negotiate?</td><td><a href="#section-smtp-capabilities"><code>mailer.sync().probeConnection()</code></a></td><td>A report with available greeting, capability, TLS and failure details; authentication is opt-in</td><td>Yes, on a fresh dedicated connection</td></tr>
             <tr><td>Where did a loaded setting come from?</td><td><a href="#section-config-diagnostics"><code>mail.getConfig().getDiagnostics()</code></a></td><td>Resolved configuration values and their sources, with sensitive values redacted</td><td>No</td></tr>
             <tr><td>What happened to an actual send?</td><td><a href="/analyzing-send-results.html">Submission receipt and mail-send outcome</a></td><td>Available server responses, recipient results and the send's success or failure</td><td>The send does</td></tr>
             <tr><td>What does this received delivery notification say?</td><td><a href="/delivery-reports.html"><code>Email.getDeliveryStatusReport()</code></a></td><td>Reported recipient actions, status codes and correlation facts after ordinary MIME/EML conversion; your application supplies and trusts the mail</td><td>No</td></tr>
@@ -63,15 +99,178 @@ mermaid: true
         </table>
       </div>
       <p>
-        The connection rows describe the built-in SMTP path. Both calls also have async equivalents and intentionally connect even in logging-only mode.
-        With a <code>CustomMailer</code>, <code>testConnection()</code> delegates to your implementation and <code>probeConnection()</code> reports that inspection is unsupported.
+        Explicit tests and probes have async equivalents and can open real connections even when sends use logging-only mode.
+        With a <code>CustomMailer</code>, <code>testConnection()</code> delegates to your implementation and probes report that inspection is unsupported.
         Neither a successful connection test nor a successful probe proves that a particular email will be accepted or reach an inbox.
       </p>
     </div>
   </section>
 
 
-<a href="#section-email-validation" id="section-email-validation" class="section-link h2">&sect;</a>
+  <a href="#section-preview-envelope" id="section-preview-envelope" class="section-link h2">&sect;</a>
+  <h2>Preview delivery addresses</h2>
+  <section><div class="wide">
+    <p>Your staging environment redirects invoices to a test inbox. An administrator also requires an archive copy.
+      The customer still appears on the invoice. Which addresses will the transport actually use?</p>
+<pre><code class="language-java">Email redirected = mail.emailBuilder().copying(invoice)
+    .clearOverrideReceivers()
+    .withOverrideReceivers(mail.recipientBuilder().to("qa@example.org"))
+    .buildEmail();
+
+SmtpDeliveryEnvelope delivery = stagingMailer.previewDeliveryEnvelope(redirected);
+for (Recipient recipient : delivery.getRecipients()) {
+    testPolicy.requireAllowedAddress(recipient.getAddress());
+}</code></pre>
+    <p><code>withOverrideReceivers()</code> adds to any delivery overrides copied from the invoice. Clear those first
+      to replace them. The required archive copy still applies, so check that both the test inbox and the archive
+      are approved for staging. The archive counts towards the recipient limit even though it stays out of the message headers.</p>
+    <p><code>invoice.getRecipients()</code> only describes the draft. The preview accounts for defaults,
+      overrides and locked settings. Exact EML keeps its explicit envelope
+      and applicable locks. The sender can be absent when the provider will determine it later.</p>
+    <p>Count one entry per mailbox, including repeated addresses. A group that names Alice and Bob contributes two.
+      An empty group contributes none. A distribution list managed by the server contributes one.
+      Correct malformed or nested groups before using them in an SMTP envelope.
+      Protect the results as you would a Bcc list.</p>
+    <p>The preview skips attachment reads, MIME rendering, signing and encryption. It uses no connection or sending allowance.
+      <a href="/case-studies/polar-meridian.html">Polar Meridian</a> uses the count to postpone work before preparing an expensive statement.
+      The dispatcher checks the prepared envelope again when it actually charges its shared quota.</p>
+    <h3>When routes disagree</h3>
+    <p>Now go back to the original <code>invoice</code>, before redirecting it to QA. Suppose the failover Mailer
+      adds a Bcc to Operations. Calling <code>mailer.previewDeliveryEnvelope(invoice)</code> throws because
+      there are two different delivery lists. Ask for each route’s preview to see where they differ.</p>
+<pre><code class="language-java">var preview = mailer.previewDeliveryRoutes(invoice);
+int position = 0;
+for (var route : preview.getRoutes()) {
+    String host = route.getSmtpHost();
+    System.out.printf("Route %d (stage %d, %s): ", ++position, route.getStage(),
+        host != null ? host : "unknown host");
+    route.getResult().ifPresentOrElse(
+        envelope -&gt; System.out.printf("%d recipients%n", envelope.getRecipients().size()),
+        () -&gt; System.out.println(route.getFailureDescription()));
+}</code></pre>
+    <p>For example, the primary cluster has two members and the failover Mailer adds a third recipient.</p>
+<pre><code class="language-text">Route 1 (stage 1, east.example.org): 2 recipients
+Route 2 (stage 1, west.example.org): 2 recipients
+Route 3 (stage 2, central.example.org): 3 recipients</code></pre>
+    <p>Use the route number to distinguish accounts on the same host within this inspection. The order can change.
+      A failed route has an explanation in place of its count. A conflict with a mandatory setting on an earlier
+      Mailer can rule out a failover route even if both would use the same addresses.</p>
+    <p>The preview includes busy cluster members and configured failover destinations.
+      <code>getCommonDeliveryEnvelope()</code> is present only if every route resolves and all instructions agree.
+      Two routes can have the same count and different senders or notification choices.
+      A preview never reserves a destination. A later send makes its own selection.
+      Configure every eligible route to meet your requirements.</p>
+    <p>If you supply a Session with custom settings, run the preview first and start any live check
+      after it returns. A settings getter can hold a lock that the check needs. Starting a connection
+      test or probe on that same thread inside the getter throws <code>IllegalStateException</code>,
+      even if you ask a different Mailer. If your executor runs the check inline, its future reports
+      the refusal. Let the getter return before waiting for a check on another worker.</p>
+  </div></section>
+
+  <a href="#section-probe-recipients" id="section-probe-recipients" class="section-link h2">&sect;</a>
+  <h2>Check recipients with the relay</h2>
+  <section><div class="wide">
+    <p>A customer’s login works. The relay accepts mail to the buyer but refuses the external warehouse.
+      Try the customer's approved sample addresses before enabling the route.</p>
+<pre><code class="language-java">Email onboardingEmail = mail.emailBuilder().startingBlank()
+    .withBounceTo("returns@example.org")
+    .to("buyer@example.org")
+    .cc("warehouse@example.org")
+    .buildEmail();
+
+SmtpRecipientProbeReport report = mailer.sync().probe()
+    .withAuthentication().recipients(onboardingEmail);
+
+System.out.println(report);</code></pre>
+    <p>For example, the same connection can produce these results (abbreviated).</p>
+<pre><code class="language-text">Authenticated: true
+Sender: 250
+Recipient #1: ACCEPTED 250 2.1.5
+Recipient #2: PERMANENTLY_REJECTED 550 5.7.1
+Reset: 250</code></pre>
+    <p><code>isComplete()</code> is true because both recipients received an answer. The refusal means
+      <code>areAllRecipientsAccepted()</code> and <code>isSuccessful()</code> are both false.
+      <code>getRecipientResults()</code> preserves order, repeated addresses and any answers that arrived before a connection dropped.</p>
+    <p>Now imagine both addresses pass, but the worker is interrupted while resetting the connection.
+      You still have both answers. <code>report.isInterrupted()</code> is true and <code>report.isSuccessful()</code> is false.
+      The connection itself succeeded, so <code>report.getConnectionReport().isInterrupted()</code> is false.
+      You can still inspect the login and TLS details there.</p>
+    <p>A refused sender leaves recipients <code>NOT_ATTEMPTED</code>. A lost reply to a command already issued leaves its
+      answer <code>UNKNOWN</code>. The probe continues after an ordinary recipient refusal even when a real send would stop.</p>
+    <p>Before you enable a route, compare the return address and each <code>getEnvelopeAddress()</code> with the
+      customer’s approved sample in private. A successful check of a redirected QA mailbox tells you nothing about
+      the warehouse. If a provider adds, omits or reorders results, SJM reports an unsuccessful check and marks
+      entries it cannot match reliably as <code>UNKNOWN</code>. For example, if you check the same mailbox
+      twice in a row and the provider returns just one reply for it, both occurrences are unknown.</p>
+    <h3>Choose what the relay sees</h3>
+    <ul>
+      <li>Supply an <code>Email</code> to include the selected Mailer’s message rules, such as a required archive copy.</li>
+      <li>Supply an <code>SmtpDeliveryEnvelope</code> to check a saved delivery list and its options.
+        Set <code>withEnvelopeSender(...)</code> to replace its return address for this check alone.</li>
+      <li>Supply a <code>List&lt;Recipient&gt;</code> to isolate specific addresses. These last two inputs bypass message templates
+        and message locks. The Mailer’s connection settings and restrictions still apply.</li>
+    </ul>
+<pre><code class="language-java">var sample = mail.recipientsBuilder()
+    .withRecipient(mail.recipientBuilder().to("warehouse@example.org"))
+    .buildRecipients();
+var result = mailer.sync().probe().withAuthentication()
+    .withEnvelopeSender("returns@example.org").recipients(sample);</code></pre>
+    <p>Usually you can omit the sender. The provider can use an envelope return address, Session settings or the Email’s From.
+      For a composed Email, the probe reads the mailbox as it would appear in the prepared From header.
+      A probe can check a draft before it has a From header if the return mailbox is known. A normal send still requires a complete message.
+      If the provider cannot determine a sender, the report explains how to supply one. An Email’s locked return address stays in force.
+      Use <code>getEnvelopeSender()</code> to see which address was tested.</p>
+    <p>If an exact EML has an unreadable From header and the probe needs it to determine the sender,
+      each known recipient stays <code>NOT_ATTEMPTED</code>. Supply the approved return mailbox with
+      <code>withEnvelopeSender(...)</code> to check those recipients without changing the saved message.</p>
+    <p><strong>Use approved test addresses.</strong> The relay sees the sender and recipients, including any hidden copies.
+      A probe opens a dedicated connection to the Mailer you call. Add <code>allRoutes()</code> to contact each configured
+      destination in turn, including failover relays. Each sees its own resolved addresses. When an Email conflicts
+      with a route’s mandatory settings, the probe skips that relay and reports the problem for that route.
+      To check all routes in the background, keep the Mailer open until this future completes.</p>
+<pre><code class="language-java">var checks = mailer.async().probe().withAuthentication()
+    .allRoutes().recipients(onboardingEmail);
+checks.thenAccept(results -&gt; System.out.println(results.isSuccessful()));</code></pre>
+    <p>If the answer is <code>false</code>, inspect <code>results.getRoutes()</code> as in
+      <a href="/case-studies/relaydesk.html#probe-the-route-before-accepting-replies">RelayDesk’s two-relay example</a>.
+      A relay can refuse a recipient and still give a complete report. The probe continues to the next eligible relay.</p>
+    <p>Also check <code>results.isInterrupted()</code> on the whole inspection. The worker can be interrupted
+      after the last relay’s check finishes. Every relay can then show success while the overall inspection fails.</p>
+    <p>Once the probe notices an interruption, it keeps the replies so far, finishes cleanup and skips the
+      remaining relays. A skipped route has a <code>getFailureDescription()</code> in place of a result.
+      Stopping during address validation can leave every relay untouched. Stopping while reading the server’s
+      capabilities can prevent login.</p>
+    <p>Allow time for a reply already in progress. For example, if you interrupt a check while it waits
+      for the greeting, the read can still take until the configured timeout. The probe keeps the greeting
+      if it arrives and skips the next command. The same applies to a SOCKS proxy. If you stop the
+      check while the proxy answers its login request, Simple Java Mail closes the socket without
+      asking the proxy to connect to the relay. If you enabled socket-factory fallback, Angus may
+      still try another connection to the same relay inside a call already in progress.</p>
+    <p>The probe asks about the sender and recipients with MAIL FROM and RCPT TO, then resets the transaction and closes.
+      It never issues DATA or BDAT. The provider checks applicable SMTPUTF8, DSN and REQUIRETLS settings. A supplied
+      envelope ID goes to the relay, but the probe never generates one. Authentication is opt-in. Unsupported providers
+      return a report without connecting. If the draft itself needs attention, <code>getFailureDescription()</code>
+      explains why. Check <code>getConnectionReport().isSupported()</code> separately to see whether this
+      provider can check recipients.</p>
+    <p>Does your relay accept <code>josé@example.org</code> without advertising SMTPUTF8? By default, Angus stops
+      before MAIL FROM. If you have already <a href="/sending-and-execution.html#section-international-mail">enabled legacy SMTP content support</a>
+      for that relay, a recipient probe tries the address exactly as written. With <code>allRoutes()</code>, each
+      Mailer uses its own setting. The report still shows only the capabilities the relay advertised.</p>
+    <p>With Angus, <code>mail.smtp.submitter</code> can add a submitter identity to MAIL FROM as an
+      <code>AUTH=</code> parameter. To log in to the relay, use <code>withAuthentication()</code>.
+      The probe cannot safely reproduce arbitrary MAIL FROM options from <code>mail.smtp.mailextension</code>
+      or <code>mail.smtps.mailextension</code>. Use a controlled test send to check those options.</p>
+    <p>Setting delivery notifications directly on an Angus Session? Use SMTP spellings such as
+      <code>mail.smtp.dsn.ret=HDRS</code> and <code>mail.smtp.dsn.notify=SUCCESS,FAILURE</code>.
+      Angus can pass these values straight to the relay. The probe stops before MAIL FROM if it cannot
+      reproduce them safely. On the Email builder you can still choose <code>HEADERS_ONLY</code>.</p>
+    <p>There is no submission receipt, automatic retry, send observer event or local sending charge. The relay can count
+      probe traffic. A relay may postpone its decision until it sees the content, so even a successful check cannot
+      establish that a mailbox exists or that the message will arrive. Keep a controlled send for end-to-end testing.
+      The <a href="/cli.html#section-probe">CLI</a> can also check an address list.</p>
+  </div></section>
+
+  <a href="#section-email-validation" id="section-email-validation" class="section-link h2">&sect;</a>
   {{#> components/feature-heading-h2 core=true}}Validate and rehearse a message{{/components/feature-heading-h2}}
 
   <section>
@@ -121,7 +320,7 @@ currentMailerBuilder.withValidationConfig(validation.resetClientValidationWarnin
 <pre><code class="language-java">MailRehearsal preview = mailer.rehearse(receiptEmail);
 Files.write(Path.of("receipt-preview.eml"), preview.getEmlBytes());
 System.out.println("Encoded bytes: " + preview.getEncodedSize());
-System.out.println("Envelope recipients: " + preview.getEnvelopeRecipients());</code></pre>
+System.out.println("Envelope recipient count: " + preview.getEnvelopeRecipients().size());</code></pre>
       <p><code>MailRehearsal</code> is an immutable snapshot with the effective Email, a copy of the EML bytes, encoded size, Message-ID and
         envelope sender and recipients. Sending the original Email later prepares it again, so dates, boundaries, IDs and cryptographic output can differ.</p>
       <p>To keep the version you inspected, <a href="/integration-toolbox.html#section-finalize-for-queue">finalize the full rehearsal</a>
@@ -132,7 +331,7 @@ System.out.println("Envelope recipients: " + preview.getEnvelopeRecipients());</
       <details class="doc-disclosure" id="rehearsal-recipient-addresses">
         <summary>Envelope overrides and routes</summary>
         <p><code>getEnvelopeRecipients()</code> lists the immutable transport addresses in order. A named
-          group such as <code>Team:alice@example.org,bob@example.org;</code> can occupy one entry. If you redirected the message to a test inbox
+          group such as <code>Team:alice@example.org,bob@example.org;</code> contributes two entries. If you redirected the message to a test inbox
           using <code>withOverrideReceivers(...)</code>, those are the addresses you’ll see.</p>
         <p>Imported <code>Newsgroups</code> entries may look like mailboxes in that list. When a news destination
           is present, the typed SMTP envelope and queue finalization are unavailable. Supply the complete
@@ -148,9 +347,9 @@ System.out.println("Envelope recipients: " + preview.getEnvelopeRecipients());</
       <details class="doc-disclosure" id="rehearsal-after-close">
         <summary>Preparing after close, base MIME and exact EML</summary>
         <p>You can still call <code>rehearse(...)</code> and <code>validate(...)</code> during and after shutdown.
-          While the Mailer is open, they use its current Session settings. Once it starts closing, they use
-          the settings it kept at that point, even if another Mailer reuses the Session.
-          A separate preview can outlast shutdown, so keep its attachments available until it finishes.</p>
+          While the Mailer is open, they use its current Session settings. The caller that starts shutdown copies
+          those settings for later use, even if another Mailer reuses the Session.
+          A rehearsal can outlast shutdown, so keep its attachments available until it finishes.</p>
 <pre><code class="language-java">mailer.close(); // release sending resources
 MailRehearsal previewAfterClose = mailer.rehearse(receiptEmail);</code></pre>
         <p><code>mailer.rehearse(email, false)</code> applies defaults and overrides and checks the base MIME without security processing or the
@@ -166,31 +365,43 @@ MailRehearsal previewAfterClose = mailer.rehearse(receiptEmail);</code></pre>
   <section>
     <div class="view">
       <p>
-        If you just want to do a connection test using your current configuration, including transport strategy and (authenticated)
-        proxy, Simple Java Mail got you covered.
+        To check whether your application can connect and log in using its current settings, including a proxy,
+        call <code>mailer.sync().testConnection()</code>. It can reuse a pooled connection. If you want to see
+        how a fresh connection starts, use <code>mailer.sync().probe().connection()</code>.
       </p>
       <p>
-        The connection test can also be done asynchronously and the result can be handled asynchronously as well. Take a look at
-        <a href="/analyzing-send-results.html#section-async-results">Handling asynchronous mailing result</a>.
+        Say you want to check the server before sending a batch of invoices. Run the check before the batch starts.
+        Inside the batch you could be holding the only connection the test can use. Even a fresh probe can get stuck
+        behind a test waiting for that connection.
       </p>
       <p>
-        Choose <code>mailer.sync().testConnection()</code> for a blocking health check, or
-        <code>mailer.async().testConnection()</code> for a future. Both include connection cleanup before reporting completion.
+        While your thread holds a pooled connection, starting a connection test or probe on it throws
+        <code>IllegalStateException</code>. This applies even to another Mailer or a pool with room to spare.
+        The same rule applies when the pool calls your code or a probe is reading your Session settings.
+        For example, if you refresh an access token while the pool opens a connection,
+        return the token first and test the connection separately.
+        You can still <a href="#section-preview-envelope">preview the delivery envelope</a> offline.
       </p>
       <p>
-        If the Mailer is already closing, the futures from <code>testConnection()</code> and <code>probeConnection()</code>
+        To continue working during a health check, use <code>mailer.async().testConnection()</code> and
+        <a href="/analyzing-send-results.html#section-async-results">handle its future</a> after cleanup.
+        If your executor runs the check inline in one of these situations, the future reports the same exception.
+        A separate worker can run the check. Return the connection or finish the callback before waiting for its result.
+      </p>
+      <p>
+        If the Mailer is already closing, the futures from async connection tests and both kinds of probe
         fail with <code>IllegalStateException</code> before scheduling. This leaves the queue rejection counts unchanged.
         If an executor refuses a check, look for <code>MailSendRejectedException</code> and its reason.
       </p>
+      <p>If your executor throws before a worker takes the check, a queued copy cannot connect later.
+        An <code>Error</code> from the executor reaches the caller even if the worker has already started.
+        Check for activity at the relay before repeating the request.</p>
     </div>
 
     <div class="side">
-<pre><code>// configure your mailer
-Mailer mailer = ...;
-
-// perform connection test
-mailer.sync().testConnection(); // throws failures directly
-CompletableFuture&lt;Void&gt; test = mailer.async().testConnection();
+<pre><code class="language-java">// Optional health check before the invoice run
+mailer.sync().testConnection();
+mailer.sync().sendMailsInSimpleBatch(invoices);
 </code></pre>
     </div>
   </section>
@@ -260,7 +471,7 @@ try {
       </p>
 
       <p>For a preview or a captured message in a test, see <a href="#section-choose-diagnostic">the diagnostic tool comparison</a>.
-        For live connection checks, use <code>testConnection()</code> or <code>probeConnection()</code>.</p>
+        For live connection checks, use <code>testConnection()</code> or <code>probe().connection()</code>.</p>
 </details>
 
   </div></section>
@@ -372,7 +583,7 @@ simplejavamail.javaxmail.debug.out=SLF4J
         .withSMTPServer("smtp.example.org", 587)
         .withTransportStrategy(TransportStrategy.SMTP_TLS)
         .buildMailer()) {
-    SmtpConnectionReport report = mailer.sync().probeConnection();
+    SmtpConnectionReport report = mailer.sync().probe().connection();
     logger.info("SMTP connection:\n{}", report);
 
     report.getEffectiveCapabilities().ifPresent(capabilities -&gt; {
@@ -383,11 +594,16 @@ simplejavamail.javaxmail.debug.out=SLF4J
         }
     });
 
-    if (report.getFailurePhase() != null) {
-        logger.warn("{}: {}", report.getFailurePhase(),
-            report.getFailureDescription());
+    if (!report.isSuccessful()) {
+        String step = report.getFailurePhase() == null
+            ? "Connection check" : report.getFailurePhase().name();
+        logger.warn("{}: {}", step, report.getFailureDescription());
     }
 }</code></pre>
+    <p>Did the relay refuse your credentials, or did the worker stop? Both can happen.
+      A refused login still gives you <code>AUTHENTICATION</code> from <code>report.getFailurePhase()</code>.
+      Check <code>report.isInterrupted()</code> separately, especially when another thread ran the probe.
+      If the worker stopped before login, the relay never checked the credentials and the failure phase can be empty.</p>
     <h3>Read the STARTTLS result</h3>
 <pre><code class="language-text small">SMTP connection probe: SUCCESS
 Endpoint: smtp.example.org:587 (smtp)
@@ -405,26 +621,26 @@ Elapsed: 138ms</code></pre>
 <details class="doc-disclosure">
   <summary>Authenticate, probe asynchronously or use a supplied Session</summary>
 <pre><code class="language-java small">// On a Mailer with credentials already configured:
-SmtpConnectionReport withAuthentication = mailer.sync().probeConnection(true);
+SmtpConnectionReport withAuthentication = mailer.sync().probe().withAuthentication().connection();
 boolean authenticated = withAuthentication.isAuthenticated();
 
 // Or run the probe in the background; keep the Mailer open until it finishes.
 CompletableFuture&lt;SmtpConnectionReport&gt; pending =
-    mailer.async().probeConnection();</code></pre>      <p>When you supply your own Session, set <code>mail.transport.protocol</code> before calling <code>probeConnection()</code>.
+    mailer.async().probe().connection();</code></pre>      <p>When you supply your own Session, set <code>mail.transport.protocol</code> before calling <code>probe().connection()</code>.
         You can set it on the Session or use <code>mailerBuilder.withProperty("mail.transport.protocol", "smtps")</code> for SMTPS.
         Without it, the probe returns an unsupported report explaining the missing setting and opens no connection. You can still send
         normally using your Session's selected transport. See <a href="understanding-configuration.html#supplied-session-protocol">protocol settings and conflicts</a>.</p>
       <p>
         The default probe does not authenticate with the SMTP server: it neither consults cached SMTP credentials nor calls your Jakarta Mail
         authenticator or OAuth2 token provider. Configured proxy authentication and TLS client certificates still apply.
-        Pass <code>true</code> to test the configured credentials as well. This choice applies only to this probe; ordinary sending is unchanged.
+        Add <code>withAuthentication()</code> to test the configured credentials on this probe.
         Authentication follows your existing TLS and AUTH settings, so check those before enabling it against an unfamiliar endpoint.
       </p>
       <p>
-        The synchronous methods always run on the caller's thread. <code>mailer.async().probeConnection()</code> and
-        <code>mailer.async().probeConnection(true)</code> use the Mailer's executor and complete after connection cleanup has been attempted.
-        Execution mode is selected by the view, not by configuration. Connection failures become reports; scheduling and Mailer-shutdown failures
-        complete an async future exceptionally.
+        The synchronous methods always run on the caller's thread. <code>mailer.async().probe().connection()</code> and
+        <code>mailer.async().probe().withAuthentication().connection()</code> use the Mailer's executor and complete after connection cleanup has been attempted.
+        A failed connection gives you a report. Scheduling and Mailer shutdown failures complete the future exceptionally.
+        Cancelling the future alone does not interrupt the worker.
       </p>
 </details>
 <details class="doc-disclosure">
@@ -484,8 +700,10 @@ After TLS: not available
 TLS active during setup: false
 Failure at STARTTLS: STARTTLS did not complete.</code></pre>
     <ol>
-      <li><strong>Find where it stopped.</strong> If <code>isSuccessful()</code> is false, read <code>getFailurePhase()</code> and
-        <code>getFailureDescription()</code>. Here, check that the host and port you selected offer STARTTLS.</li>
+      <li><strong>Find where it stopped.</strong> If <code>isSuccessful()</code> is false, read <code>getFailureDescription()</code>.
+        Here, <code>getFailurePhase()</code> points to STARTTLS, so check that the host and port you selected offer it.
+        If you stop the check after the relay agrees to upgrade but before the handshake,
+        the report says <code>STARTTLS: not completed</code>. Run the check again before changing your TLS settings.</li>
       <li><strong>Check the handshake.</strong> TLS never started here. On another attempt, <code>getTlsDetails()</code> may show a completed
         handshake even if the hostname verifier rejected the connection afterward.</li>
       <li><strong>Check which features you can use.</strong> The plain EHLO helps explain the failure. <code>getEffectiveCapabilities()</code> is empty
@@ -496,7 +714,8 @@ Failure at STARTTLS: STARTTLS did not complete.</code></pre>
       <summary>Report fields and size limits</summary>
       <ul>
         <li><strong>Success and cleanup.</strong> <code>isSuccessful()</code> covers connection setup, requested authentication and cleanup.
-          <code>isConnected()</code> tells you that setup completed. The probe has already closed its connection when it returns the report.</li>
+          <code>isConnected()</code> tells you that setup completed. If the relay refuses QUIT, the connection check can fail
+          even when all recipients were accepted. You can still read their replies in the recipient report.</li>
         <li><strong>TLS fields.</strong> When the Angus hooks capture them, <code>getTlsDetails()</code> gives you the negotiated protocol,
           cipher and public certificate identities. The identity-check flag shows the configured policy. The custom verifier result shows
           what that verifier decided. Angus reports up to 32 certificate identities, including the subject, and warns if it omitted any.
@@ -637,6 +856,10 @@ Jakarta Mail properties:
           A cancelled or expired invoice may have left the queue while the Mailer is still reporting an earlier result.
           Its place counts here until reporting starts. The same can happen if a retry got a place but its worker
           couldn’t start. The callback already running and retries still waiting for a place don’t count here.</li>
+        <li>If a cancelled invoice stays pending and the application reports trouble starting threads,
+          check whether it can start a reporting worker. The Mailer tries once more if startup fails.
+          After two failures the result stays queued until another report or graceful shutdown can start the worker.
+          The cancelled invoice stays cancelled.</li>
         <li>Compare the waiting task and active worker counts to their configured limits. A worker waiting for a pool lease still counts as active.</li>
         <li>With one worker and zero waiting places, an <a href="/sending-and-execution.html#section-inline-completion">inline completion</a>
           can still occupy the worker. If it submits the next email immediately, that send can report <code>QUEUE_FULL</code>.</li>

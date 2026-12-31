@@ -165,8 +165,11 @@ try (Mailer alternative = mail.mailerBuilder()
           rejection in effect. Getting a usable connection to A clears these failures for all Mailers sharing that destination.</li>
         <li><strong>Two Mailers in the same cluster.</strong> Say A can fail over to B and B can fail over to C.
           If A and B share a cluster, the Mailer visits its members once. Before moving on to C, B checks the failures
-          against its own policy. If B would stop on an authentication failure, C stays out of reach even if A would continue.
-          A pool capacity check follows the same rule.</li>
+          this send saw against its own policy. If B would stop on a login refusal, that refusal blocks C even if A would continue.</li>
+        <li><strong>Two sends at once.</strong> Your invoice finds A offline and tries B. Meanwhile another send
+          reaches A but gets a login refusal. If B is offline too, the invoice can still go to C. A new send or a
+          fresh pool capacity check can see the refusal and stop. A batch that is already using C checks again
+          between emails when considering a switch.</li>
         <li><strong>Recovery history.</strong> A factory tracks failures by configured destination identity. Repeated construction from one named
           definition shares the relevant history and sending allowance. A shared hostname, another factory, or another process does not share that
           history. Each caller still needs its own permission to fail over on credential or certificate failures.</li>
@@ -306,8 +309,11 @@ omitted steps=0</code></pre>
     <p>Async scheduling includes admission and executor waiting. Preparation starts during execution, after selection, and accumulates governance and
       validation across candidates. Total elapsed time includes orchestration and retry delays, so the measurements need not sum to the total.
       <a href="/analyzing-send-results.html#section-send-timings">Send diagnostics</a> explain the other boundaries.</p>
-    <p>For a separate diagnostic check, probe A or B explicitly with <code>mailer.sync().probeConnection(true)</code>. Probing answers whether that
-      configured server can connect now; it does not follow the send failover chain or spend sending allowance.</p>
+    <p>Use <a href="/debugging.html#section-preview-envelope"><code>previewDeliveryRoutes(email)</code></a> to see whether B
+      adds a recipient. To check a login on A alone, use <code>mailer.sync().probe().withAuthentication().connection()</code>.
+      Add <code>allRoutes()</code> before <code>connection()</code> or <a href="/debugging.html#section-probe-recipients"><code>recipients(sample)</code></a>
+      to check each configured endpoint, even during backoff. Each relay sees its sample addresses. These checks leave
+      recovery, pool selection and sending allowance unchanged.</p>
   </div></section>
 
   <a href="#section-retry" id="section-retry" class="section-link h2">&sect;</a>

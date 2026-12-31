@@ -181,7 +181,7 @@
         {
           "title": "Diagnostics",
           "url": "/debugging.html",
-          "description": "Validate, rehearse, inspect settings, test connections and log."
+          "description": "Preview addresses, rehearse messages and check relay permissions."
         },
         {
           "title": "Analyzing send results",

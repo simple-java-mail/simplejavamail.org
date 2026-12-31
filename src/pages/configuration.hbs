@@ -511,7 +511,8 @@ Nullable SMTP components follow their documented meanings.
     .build());
 boolean enabled = mailer.getOperationalConfig().isLegacySmtpContentSupportEnabled();</code></pre>
       <p>This does not relax TLS, REQUIRETLS, explicit DSN or content-safety checks. An accepted submission does not prove downstream delivery.
-        In a shared cluster, the selected Session's configuration supplies this permission, not the Mailer you happened to call.
+        Each destination uses its own permission for both sending and <a href="/debugging.html#section-probe-recipients">recipient probes</a>,
+        including when you inspect every route.
         Read the <a href="/sending-and-execution.html#section-international-mail">international-mail workflow and provider boundaries</a> before enabling it.</p>
     </div>
   </section>
@@ -1350,7 +1351,7 @@ mail.mailerBuilder().withSMTPServerHost("another-relay.example.org").buildMailer
 SMTP envelope: customer@example.org
                archive@company.com</code></pre>
 
-      <p>The archive copy stays required even if the job chooses a different delivery list. A Java choice for a different relay fails while
+      <p>Use <a href="/debugging.html#section-preview-envelope">an envelope preview</a> to see the required archive copy even when the job chooses a different delivery list. A Java choice for a different relay fails while
         building the Mailer, before it opens a connection.</p>
       <p>Suppose another billing service uses a completed Email from this factory as its defaults or overrides.
         When that template adds the archive address, the address stays out of the Bcc header.

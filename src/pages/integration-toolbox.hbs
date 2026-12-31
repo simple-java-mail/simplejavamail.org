@@ -386,7 +386,9 @@ var receipt = worker.send(savedEmail);</code></pre>
     </div>
     <div class="wide">
       <p><code>getDeliveryEnvelope().getRecipients()</code> gives you every address in delivery order with its own notification
-        settings. Two entries for the same address can carry different instructions. The exact Email also keeps the
+        settings. A named group with two members becomes two entries. If one member also appears separately,
+        keep all three entries when you save and restore the envelope. Two entries for the same address can carry
+        different instructions. The exact Email also keeps the
         explicit bounce address, shared notification choices, onward TLS requirement and how to handle a rejected recipient.
         If you leave the bounce address unset, the provider still chooses it.</p>
       <p>Suppose the approved archive copy requests <code>NEVER</code> and the draft also names that mailbox with
@@ -416,6 +418,9 @@ var send = grant.sendMail(restore.prepare(savedJob));</code></pre>
         A <a href="/configuration.html#section-custom-mailer">custom mail gateway</a> needs to honor the request
         or refuse the handoff. The <a href="/email-composition.html#section-delivery-status-notification">DSN guide</a>
         explains when individual recipients can also require support.</p>
+      <p>Deciding whether a job fits a shared quota? <a href="/debugging.html#section-preview-envelope">Preview its delivery
+        addresses</a> before preparing attachments. A preview cannot be finalized for the queue. Use the full rehearsal
+        for approval and check its final recipient count before charging.</p>
       <p>Rehearsal uses the Mailer you call. A cluster or failover can select a different relay later.
         Check that every eligible relay can send the approved version. An <a href="/email-conversion.html#section-exact-eml">exact send</a>
         skips ordinary templates and signing. Applicable locks and provider checks still apply.</p>

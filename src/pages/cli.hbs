@@ -172,6 +172,9 @@ description: "Send, validate, test connections, and inspect SMTP capabilities fr
     <p class="wide">The CLI uses the same per-message negotiation as Java. If you have verified that your legacy server and its onward route preserve
       UTF-8 or 8-bit data without advertising support, enable this option:</p>
 <pre><code class="language-text">sjm send --email:startingBlank --email:from sender@example.org --email:to müller@example.org --email:withPlainText Hello --mailer:withSMTPServer legacy-relay.example.org 587 --mailer:withLegacySmtpContentSupport true</code></pre>
+    <p class="wide">To check the same addresses without sending a message, use the same option with
+      <a href="/debugging.html#section-probe-recipients"><code>probe-recipients</code></a>. The relay sees both addresses.</p>
+<pre><code class="language-text">sjm probe-recipients --sender sender@example.org --recipient müller@example.org --mailer:withSMTPServer legacy-relay.example.org 587 --mailer:withLegacySmtpContentSupport true</code></pre>
     <p class="wide">The equivalent loaded property is <code>simplejavamail.smtp.legacycontentsupport=true</code>; the default is false.
       The option participates in the daemon's Mailer configuration profile, so requests with different choices do not share a Mailer.
       Use <code>--mailer:withLegacySmtpContentSupport--help</code> for its full contract. TLS and content-safety checks remain enforced;
@@ -184,7 +187,7 @@ description: "Send, validate, test connections, and inspect SMTP capabilities fr
   <section>
     <p class="wide">
       Use <code>sjm connect</code> for a simple connection check, or <code>sjm probe</code> to see what the server advertised and what happened
-      during TLS setup. A probe opens a fresh connection, prints the same report as <code>mailer.sync().probeConnection()</code>, and closes
+      during TLS setup. A probe opens a fresh connection, prints the same report as <code>mailer.sync().probe().connection()</code>, and closes
       that connection without sending an email. It connects even when logging-only mode is enabled.
     </p>
 <pre><code class="language-text">sjm probe --mailer:withSMTPServer smtp.example.org 587 --mailer:withTransportStrategy SMTP_TLS
@@ -226,7 +229,36 @@ Elapsed: 142ms</code></pre>
       daemon routing retains its existing exit codes. A daemon may reuse the Mailer, but each probe still opens and closes its own SMTP connection.
     </p>
     <p class="wide">
-      Run <code>sjm probe --help</code> for Mailer options or <code>sjm probe --authenticate--help</code> for the authentication flag.
+      A working login can still leave you unable to send to a particular customer. To check approved sample addresses
+      without uploading a message, repeat <code>--recipient</code> in delivery order. If you miss a flag,
+      the usage error leaves out the mailbox. Your shell history can still contain the command you typed.
+    </p>
+<pre><code class="language-shell">sjm probe-recipients --authenticate --sender returns@example.org --recipient buyer@example.org --recipient warehouse@example.org
+sjm probe --all-routes --authenticate</code></pre>
+    <p class="wide">Omit <code>--sender</code> when the provider can supply a reliable return address. The sample
+      bypasses message templates and message locks. The Mailer’s connection restrictions still apply.
+      In this example the relay accepts the buyer and refuses the warehouse.</p>
+<pre><code class="language-text">SMTP recipient probe: FAILED
+Connected: true
+TLS: true
+Authenticated: true
+Sender: 250
+Recipient #1: ACCEPTED 250 2.1.5
+Recipient #2: PERMANENTLY_REJECTED 550 5.7.1
+Reset: 250</code></pre>
+    <p class="wide">The numbers follow the order of the mailboxes you supplied. For large samples, the report shows up to
+      64 positions, giving priority to refusals and incomplete checks. It tells you how many entries it omitted.
+      Any refusal or incomplete exchange makes the command fail.
+      <a href="/debugging.html#section-probe-recipients">Read the reply examples</a>.</p>
+    <p class="wide">Both commands support <code>--all-routes</code>. This checks configured destinations in turn,
+      including failover relays. Each recipient probe discloses the sample addresses to that server.
+      A refusal still allows the next check. If the probe detects an interruption, it keeps the replies,
+      skips the remaining relays and prints a reason for each skipped route. The command exits with code
+      <code>3</code> even if the interruption came during final cleanup after every relay passed.
+      Keep real customer data out of shell history. A successful check cannot guarantee acceptance of a later send.</p>
+    <p class="wide">
+      Run <code>sjm probe --help</code> for Mailer options, <code>sjm probe --authenticate--help</code> for the authentication flag
+      or <code>sjm probe-recipients --recipient--help</code> for the sample address format.
     </p>
   </section>
 
@@ -242,7 +274,7 @@ sjm daemon status</code></pre>
     <p class="wide">One-shot commands exit by default. Add <code>-d</code>, <code>--daemon</code> or <code>--daemon=acquire</code>
       to use a running daemon or start one. Add <code>--daemon=require</code> to require a running instance or
       <code>--daemon=off</code> to force one-shot execution. These choices apply to <code>send</code>, <code>connect</code>,
-      <code>probe</code> and <code>validate</code>. Set <code>--daemon-instance=work</code> when an instance needs its own
+      <code>probe</code>, <code>probe-recipients</code> and <code>validate</code>. Set <code>--daemon-instance=work</code> when an instance needs its own
       configuration or lifecycle.</p>
     <details class="doc-disclosure wide">
       <summary>Where the daemon runs and how to install it</summary>

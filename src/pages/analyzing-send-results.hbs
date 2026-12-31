@@ -88,6 +88,9 @@ printReceipt(receipt);</code></pre>
     failure.getSubmissionReceipt().ifPresent(this::printReceipt);
     recordFailure(failure);
 }</code></pre>
+      <p>Investigating permissions before the first send? A <a href="/debugging.html#section-probe-recipients">recipient probe</a>
+        can reveal a refused address without uploading a message. The receipt belongs to the actual submission. Only that
+        exchange can tell you whether the relay accepted the content.</p>
       <p id="local-envelope-preparation-failures">A connection can be open while a local check still prevents submission. For example, if the
         final envelope contains a <code>Newsgroups</code> destination, per-recipient notification settings may fail to match the SMTP
         recipients. This reports <code>MailFailureKind.PREPARATION</code> without a receipt. The caller and terminal observer see the same

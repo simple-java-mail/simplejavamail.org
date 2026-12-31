@@ -448,6 +448,20 @@
       "summary": "Check the configured connection and credentials."
     },
     {
+      "id": "delivery-preview",
+      "group": "observe-and-troubleshoot",
+      "label": "Preview delivery addresses",
+      "href": "/debugging.html#section-preview-envelope",
+      "summary": "Count recipients across routes before reading attachments."
+    },
+    {
+      "id": "recipient-probe",
+      "group": "observe-and-troubleshoot",
+      "label": "SMTP recipient probes",
+      "href": "/debugging.html#section-probe-recipients",
+      "summary": "Try approved addresses with a relay before uploading content."
+    },
+    {
       "id": "connection-probe",
       "group": "observe-and-troubleshoot",
       "label": "SMTP capabilities and TLS probes",

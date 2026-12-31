@@ -38,7 +38,8 @@ description: "Choose send execution, sending rates, queue limits, deadlines, can
       receipt on the calling thread and throws failures there. If an HTTP request can return while SMTP work continues, call
       <code>mailer.async().sendMail(email)</code> and keep the returned <code>MailSubmission</code>.</p>
     <p>Choose at each call. <code>sync()</code> and <code>async()</code> return cached views of the same Mailer and start no work on their own.
-      Use the same views for <code>testConnection()</code> and <code>probeConnection()</code>.</p>
+      Use the same views for <code>testConnection()</code> and <a href="/debugging.html#section-choose-diagnostic">connection
+      and recipient probes</a>. A local <code>previewDeliveryEnvelope(email)</code> runs directly on the Mailer.</p>
     <p>Use <code>getCompletion()</code> for a receipt or an exception. If you’re updating a job record,
       <a href="analyzing-send-results.html#section-async-results"><code>getOutcome()</code></a> gives you the failure
       and any receipt together. Use <code>outcome.isSuccessfulAndFullyAccepted()</code> if your job requires
@@ -121,6 +122,9 @@ mailer.sync().sendMail(email); // the receipt is optional to inspect</code></pre
         .build())
     .buildMailer();</code></pre>
 <pre><code class="language-properties small">simplejavamail.smtp.legacycontentsupport=true</code></pre>
+          <p>Use a <a href="/debugging.html#section-probe-recipients">recipient probe</a> to check how that relay
+            responds to the sender and recipient addresses. Angus applies the same permission to those addresses
+            without uploading the message. You still need a controlled send to check how the relay handles the content.</p>
 <details class="doc-disclosure">
   <summary>What the legacy route still checks</summary>
 <ul>
@@ -728,7 +732,9 @@ simplejavamail.smtp.ratelimit.allowbursts=false</code></pre>
           it counts even if provider preflight fails, the SMTP reply is a refusal, acceptance is unknown, or cleanup fails.
           The rate measures local invocation starts. Arrival times can differ.</li>
         <li><strong>SMTP envelope.</strong> The Mailer counts each intended envelope recipient occurrence, including BCC, additional recipient
-          headers, and explicit envelope overrides. Repeated occurrences and rejected recipients count.</li>
+          headers, and explicit envelope overrides. A named group with two members costs two places.
+          Repeating one of those addresses costs a third. The charge stands even if the relay refuses a recipient.
+          <a href="/debugging.html#section-preview-envelope">Preview the delivery addresses</a> to check the count.</li>
         <li><strong>Other operations.</strong> A <a href="/configuration.html#section-custom-mailer">CustomMailer</a> invocation counts once with its
           intended envelope. Extra sends or retries inside that callback are your responsibility. Validation, rehearsal, connection tests,
           probes, and logging-only sends use no allowance.</li>
@@ -937,6 +943,9 @@ send.requestCancellation();</code></pre>
 });</code></pre>
     <p>A failed or partially accepted submission throws <code>MailSubmissionException</code>. Inspect its receipt when available before deciding
       what to record or retry. Calls on the scoped sender from another thread or after the callback ends fail before preparing an email.</p>
+    <p>If you need a <a href="/debugging.html#section-connection-test">connection test or probe</a>, run it before
+      <code>withOpenConnection(...)</code> or after it returns. With a pooled connection, the check could end up waiting
+      for the callback itself to finish. The Mailer rejects the check on that thread, even between emails.</p>
 <details class="doc-disclosure">
   <summary>Connection ownership and failover</summary>
 <p>Normally the Mailer opens a dedicated connection and closes it after the callback. With
@@ -958,7 +967,8 @@ send.requestCancellation();</code></pre>
 		<div>
 			<p class="wide">
 				If receipts arrive in bursts throughout the day, a connection pool lets the next worker reuse a Transport the last send just
-				returned. The default pool grows to four connections and closes idle connections five seconds after their last use.
+				returned. By default, the pool grows to four connections. A connection can expire after five seconds of idle time.
+				Each healthy return starts a fresh idle interval, even if the send itself took longer than five seconds.
 			</p>
 			<p class="wide">
 				Start with the number of connections your relay and workers can use. Configure the core and maximum pool size, how long a worker
@@ -975,15 +985,20 @@ send.requestCancellation();</code></pre>
 		<pre><code class="language-java small">Mailer pooledMailer = mailerBuilder
 	   .(..)
 	   .withConnectionPoolConfig(ConnectionPoolConfig.builder()
-	       .withCoreSize(2) // keep 2 connections up at all times, automatically refreshed after expiry policy closes it (default 0)
-	       .withMaxSize(10) // scale up to max 10 connections until expiry policy kicks in and cleans up (default 4)
+	       .withCoreSize(2) // aim to keep 2 connections open (default 0)
+	       .withMaxSize(10) // allow up to 10 connections (default 4)
 	       .withClaimTimeout(Duration.ofMinutes(1)) // wait max 1 minute for available connection (default about 24.9 days)
-	       .withExpireAfter(Duration.ofMinutes(30)) // keep connections spinning for half an hour (default 5 seconds)
+	       .withExpireAfter(Duration.ofMinutes(30)) // retire connections after 30 idle minutes (default 5 seconds)
 	       .build())
 	   .buildMailer();
 	</code></pre>
 				<p class="wide">
-					Or using properties:
+					The pool checks all available connections for expiry, even the last two. It tries to replace them in the background.
+					Use a core size of zero to let the pool shrink to zero between bursts. If you also set <code>withExpireAfterCreation</code>,
+					an old connection can expire as soon as it returns. Neither limit interrupts a send.
+				</p>
+				<p class="wide">
+					To set the same limits with properties, use these values.
 				</p>
 				<pre><code class="language-properties small">simplejavamail.defaults.connectionpool.coresize=2
 simplejavamail.defaults.connectionpool.maxsize=10
@@ -1378,7 +1393,7 @@ observationWorkers.shutdown(); // application owns this executor
     <p>Reuse one Mailer throughout a job or service. When you’re done, use <code>close()</code> to wait for cleanup
       or <code>closeAsync()</code> to start the same cleanup and wait later.</p>
     <p>Both refuse new sends immediately. Emails the Mailer has already accepted can finish, including
-      <a href="/mail-send-retries.html">retries</a>. Once cleanup succeeds, the Mailer has released its resources.
+      <a href="/mail-send-retries.html">retries</a>. Once cleanup succeeds, you can reuse a supplied <code>Session</code>.
       Check each <a href="/analyzing-send-results.html">send result</a> to see which emails succeeded.</p>
   </div></section>
   <section>
@@ -1436,7 +1451,13 @@ CompletableFuture.allOf(
       <p>Both <code>close()</code> and <code>closeAsync().get()</code> report cleanup failures through
         <code>ExecutionException</code>. Inspect its cause. If your wait ends with <code>InterruptedException</code>,
         cleanup continues. Call <code>closeAsync()</code> again to follow it.</p>
-      <p>Each <code>closeAsync()</code> call gives you a new future for the same cleanup. Cancelling, completing or timing out your copy
+      <p>With pooling, both calls wait for the pool to finish its attempts to close connections. They report a pool
+        shutdown failure. If the provider fails to close one connection after a send returned it to the pool,
+        shutdown can still succeed.</p>
+      <p>If cleanup cannot start, the initiating call throws and anyone who joined that attempt gets a failed future.
+        Call <code>closeAsync()</code> again to retry startup. The Mailer stays closed to new work.
+        Once cleanup has run, later calls report its original outcome.</p>
+      <p>Each caller joining a shutdown gets a separate future. Cancelling, completing or timing out your copy
         leaves the cleanup and other callers’ futures alone. Slow connections and callbacks can delay shutdown.
         Each accepted send keeps its own deadline.</p>
 <pre><code class="language-java small" id="example-mailer-close-exceptions">void runMailWork(MailerRegularBuilder&lt;?&gt; configuredBuilder, Iterable&lt;Email&gt; emails)
@@ -1456,6 +1477,9 @@ CompletableFuture.allOf(
       <p>The Mailer refuses a blocking wait when it detects this problem. An open Mailer stays open if it
         refuses the call. A shutdown already in progress continues. Your own executors and callbacks can
         hide dependencies, so move the wait outside the callback even if no exception is thrown.</p>
+      <p>If you supply a Session, a callback that copies or locks its properties can hold up cleanup.
+        Call <code>closeAsync()</code> and return. Even if the callback runs during shutdown,
+        it can get its own future for that attempt.</p>
       <p>The same advice applies when a connection pool calls your code, for example to get a new access token.
         In a pool callback, <code>close()</code> refuses unfinished shutdown on any Mailer or
         <a href="/smtp-connection-pooling.html#option-batch-facade">standalone batch executor</a>.
