@@ -685,6 +685,9 @@ mailer.sync().sendMail(restored);</code></pre>
         <li><strong>Attachment bytes and MIME metadata.</strong> Serialization reads custom DataSources in full. Keep lazy or remote content available
           until the write completes. A read failure stops the write. A restored source is repeatable and read-only. Its original class and custom
           behavior, such as lazy loading, network access, caching or write support, stay with the original source.</li>
+        <li><strong>Message-ID.</strong> If you save an Email while a send is assigning its ID, the saved copy can contain the earlier ID
+          or the new one. Its inspection describes the same ID. If you need the ID from a particular send, use that send’s
+          <a href="/analyzing-send-results.html#section-get-receipt">submission receipt</a>.</li>
         <li><strong>Forwarded messages and recorded inspection.</strong> Forwarded MIME is stored in RFC 822 form and restored with a neutral Session.
           Supported snapshots retain complete originals, core inspection facts, unchanged occurrence associations, confidentiality requirements and
           draft permissions. Restoration uses those recorded facts without verifying the mail or recreating uncaptured evidence.</li>

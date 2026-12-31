@@ -57,6 +57,7 @@ migrationNotice:
         <li><a href="#repeated-email-completion">Check repeated template collection additions</a></li>
         <li><a href="#forwarded-templates">Check forwarded messages in Email templates</a></li>
         <li><a href="#pool-setting-validation">Replace negative pool settings</a></li>
+        <li><a href="#pool-idle-expiry">Review connection retention after long sends</a></li>
         <li><a href="#dkim-validation-timing">Handle invalid DKIM header exclusions when signing</a></li>
         <li><a href="#message-snapshots"><code>Email.getHeaders()</code> returns read-only header values</a></li>
         <li><a href="#image-settings-at-build"><code>buildEmail()</code> checks automatic image settings</a></li>
@@ -257,7 +258,16 @@ send.getCompletion().whenComplete(this::recordResult);</code></pre>
       and stops at the first failure. Its completion covers the batch as a whole.</li>
     <li><strong>Connection tests.</strong> Replace <code>testConnection(false)</code> with <code>mailer.sync().testConnection()</code>
       and <code>testConnection(true)</code> with <code>mailer.async().testConnection()</code>. The first returns <code>void</code>,
-      the second a <code>CompletableFuture&lt;Void&gt;</code>. For the old no-argument call, choose the view explicitly.</li>
+      the second a <code>CompletableFuture&lt;Void&gt;</code>. For the old no-argument call, choose the view explicitly.
+      If your connection test called another Mailer’s synchronous connection test from a callback, run the two
+      checks in sequence instead. A nested check now throws <code>IllegalStateException</code> so two checks
+      cannot wait for one another. If you called a synchronous connection test inside
+      <code>BatchTransportExecutor.execute(...)</code>, move it before or after that call.
+      The test now throws <code>IllegalStateException</code> while the thread holds a pooled connection
+      or runs a callback for the connection pool, even if you test a different Mailer.
+      For example, if your socket factory tested the connection, run that check after the factory returns.
+      If the calling thread is already interrupted when the synchronous
+      test gets its turn, it now throws <code>CancellationException</code> before connecting.</li>
     <li>Configuration getters, validation, <code>withOpenConnection(...)</code> and shutdown stay on the Mailer. Close it once.
       The callback’s scoped <code>MailSender.sendMail(email)</code> is synchronous and returns the receipt.</li>
     </ul>
@@ -1475,13 +1485,23 @@ receipt.getAttachments();    // Included that same logo before 10.0.0.</code></p
   <section><div class="wide">
     <p>When connection pooling is used, negative pool sizes and timeouts are now rejected consistently instead of being accepted on some configuration paths or failing later
       inside the pool. The batch module checks the effective settings before creating pool resources. Without that module, pool settings are unused.
-      Use a core size of <code>0</code> to stop keeping a minimum number of connections open, a claim timeout of <code>0</code> for an immediate claim,
+      Use a core size of <code>0</code> to disable background replenishment, a claim timeout of <code>0</code> for an immediate claim,
       or an idle expiry of <code>0</code> to disable idle expiration.</p>
     <p>The maximum size must be at least <code>1</code>, and the effective core size cannot exceed it after cluster overrides are applied.
       A configured creation-age expiry must remain positive; clear that setting to disable it.</p>
     <p>Use one property alias per cluster UUID. Earlier configurations could use a named alias and a direct UUID alias for the same cluster,
       silently discarding one partial configuration. Loading now rejects that ambiguity. Consolidate the leaves under one alias, retaining
       their ordinary or locked namespace; settings repeated under that same alias still use normal source precedence.</p>
+  </div></section>
+
+  <h2 id="pool-idle-expiry">Review connection retention after long sends</h2>
+  <section><div class="wide">
+    <p>Previously, the idle interval included time spent using a connection. With a five-second idle limit, a ten-second send
+      could leave the connection eligible for retirement as soon as it returned. Now the five-second interval starts when
+      the connection returns healthy to the pool. Connections may stay open longer between sends.</p>
+    <p>You can keep your existing idle limit. Use <code>0</code> to disable idle expiry. A separate creation-age limit can still
+      retire an old connection after return. The pool checks available connections in the background, even at core size,
+      and tries to replace expired connections to reach that target. Neither limit interrupts a send.</p>
   </div></section>
 
   <h2 id="dkim-validation-timing">Handle invalid DKIM header exclusions when signing</h2>
@@ -2666,6 +2686,9 @@ MailSubmissionReceipt receipt = send.getCompletion().get();</code></pre>
         the only throwing call. The JVM method descriptor stays the same.</p>
       <p>Each <code>closeAsync()</code> call gives you a separate future for the same cleanup. Cancelling or completing
         one future affects only that view. If the caller is interrupted while waiting, cleanup continues.</p>
+      <p>For both the Mailer and the standalone batch executor, shutdown waits for the pool to finish its connection
+        close attempts. A pool shutdown failure reaches the caller. An individual connection can fail to close after
+        it was returned to the pool without failing shutdown.</p>
     </details>
     <details class="doc-disclosure">
       <summary>Shutdown for a standalone BatchTransportExecutor</summary>
