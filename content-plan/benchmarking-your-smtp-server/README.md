@@ -12,7 +12,7 @@ The SJM runtime came from the 10.0.0 development branch at `069290cb9c69b74f426d
 
 ## First inspect the connection and the message
 
-`mailer.sync().probeConnection(true)` connected to `relay.bench.test:2525` and authenticated using LOGIN after STARTTLS. Before TLS, the relay advertised STARTTLS and SIZE 2097152. After TLS it advertised AUTH and REQUIRETLS. The probe recorded TLS 1.3, `TLS_AES_256_GCM_SHA384` and a successful connection with server identity checking enabled. This was its own dedicated connection. [Full probe and rehearsal output](evidence/2026-12-06/probe-and-rehearsal.txt)
+The authenticated connection probe connected to `relay.bench.test:2525` and authenticated using LOGIN after STARTTLS. Before TLS, the relay advertised STARTTLS and SIZE 2097152. After TLS it advertised AUTH and REQUIRETLS. The probe recorded TLS 1.3, `TLS_AES_256_GCM_SHA384` and a successful connection with server identity checking enabled. This was its own dedicated connection. [Full probe and rehearsal output](evidence/2026-12-06/probe-and-rehearsal.txt)
 
 Both emails used one envelope recipient, `bench@sink.bench.test`, and the return address `bench@relay.bench.test`. Full rehearsal produced **2,384 bytes** for the text message and **271,870 bytes** for the same text with a deterministic 192 KiB binary attachment. The runner froze each EML, varied only its fixed-width Message-ID, and used exact EML for the measured submissions. Every accepted send's provider-reported message size matched its workload's rehearsed size. [Captured workload EMLs](evidence/2026-12-06/workloads.zip) · [Runnable SJM client](lab/Benchmark.java)
 
@@ -92,7 +92,7 @@ Rates divide total accepted messages by total measured wall time for a scenario.
 
 ## Reproduce
 
-From the Java repository root, use JDK 17 and the normal shared Maven cache. The mail-only reactor produces the runtime classpath. Use a clean checkout of the recorded revision to repeat this snapshot. The experiment files live in the separate website checkout.
+From the Java repository root, use JDK 17 and the normal shared Maven cache. The mail-only reactor produces the runtime classpath. Use a clean checkout of the recorded revision to repeat this snapshot. The experiment files live in the separate website checkout. The current example uses `mailer.sync().probe().withAuthentication().connection()`. For the recorded checkout, `prepare.py` compiles a scratch copy using its original authenticated probe call.
 
 ```powershell
 $benchRoot = (Get-Location).Path

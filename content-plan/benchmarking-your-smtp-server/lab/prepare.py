@@ -32,6 +32,13 @@ jdk = Path(os.environ['JAVA_HOME']) / 'bin'
 subprocess.run([str(jdk / 'keytool'), '-importcert', '-noprompt', '-alias', 'lab-ca', '-file', str(runtime/'certs/ca.crt'),
                 '-keystore', str(runtime/'certs/trust.p12'), '-storetype', 'PKCS12', '-storepass', 'fixture-only'], check=True)
 cp = os.pathsep.join(str(runtime / 'java' / folder / '*') for folder in ('lib','pool'))
+# The December measurements pin a checkout from before the fluent probe API.
+# Adapt just the scratch copy so both the recorded revision and today's client can run the lab.
+benchmark = lab / 'Benchmark.java'
+if not (root / 'modules/core-module/src/main/java/org/simplejavamail/api/mailer/SmtpProbe.java').is_file():
+    source = benchmark.read_text(encoding='utf-8')
+    benchmark = runtime / 'java/Benchmark.java'
+    benchmark.write_text(source.replace('.probe().withAuthentication().connection()', '.probeConnection(true)'), encoding='utf-8')
 subprocess.run([str(jdk/'javac'), '--release', '17', '-encoding', 'UTF-8', '-cp', cp,
-                '-d', str(runtime/'java/classes'), str(lab/'Benchmark.java')], check=True)
+                '-d', str(runtime/'java/classes'), str(benchmark)], check=True)
 print('Staged', len(manifest), 'JARs and the lab-only trust store.')

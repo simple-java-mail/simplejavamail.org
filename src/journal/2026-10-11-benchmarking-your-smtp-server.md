@@ -53,7 +53,7 @@ var relay = mail.mailerBuilder()
         .withConnectionConfig(ConnectionConfig.builder().withSessionTimeout(Duration.ofSeconds(8)).build());
 
 try (var mailer = relay.buildMailer()) {
-    System.out.println(mailer.sync().probeConnection(true));
+    System.out.println(mailer.sync().probe().withAuthentication().connection());
 
     for (String file : List.of("small.eml", "large.eml")) {
         var email = mail.emailBuilder().startingFromExactEml(Path.of("/out", file))

@@ -10,7 +10,7 @@ ASSETS = ROOT.parents[1] / 'src/assets/journal/articles/benchmarking-your-smtp-s
 
 RUN_INSTRUCTIONS = """## Run the lab from this archive
 
-Use PowerShell 7, Git, Maven, Python 3.11+ and Docker Compose. Point `JAVA_HOME` and your shell's Maven environment at JDK 17. Start in the extracted directory. The source checkout below uses the published parent of the measured revision. The only difference between the two revisions was a documentation file.
+Use PowerShell 7, Git, Maven, Python 3.11+ and Docker Compose. Point `JAVA_HOME` and your shell's Maven environment at JDK 17. Start in the extracted directory. The source checkout below uses the published parent of the measured revision. The only difference between the two revisions was a documentation file. The current Java example uses the fluent probe API. During reproduction, `prepare.py` restores the original probe call in a scratch copy for the pinned checkout.
 
 ```powershell
 $benchLab = (Resolve-Path -LiteralPath 'lab').Path

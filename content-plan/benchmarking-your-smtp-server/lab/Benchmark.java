@@ -44,7 +44,7 @@ public class Benchmark {
 
     static void prepareMessages() throws Exception {
         try (Mailer relay = mailer(2525, 1, false); var report = writer("probe-and-rehearsal.txt")) {
-            var probe = relay.sync().probeConnection(true);
+            var probe = relay.sync().probe().withAuthentication().connection();
             report.println(probe);
             if (!probe.isSuccessful() || !probe.isTlsActive() || !probe.isAuthenticated()) throw new IOException(probe.toString());
             for (String size : List.of("small", "large")) {
